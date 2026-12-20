@@ -75,11 +75,12 @@ signature=$(tr -d '[:space:]' < "$output/$appimage_name.sig")
 [ "${#signature}" -ge 20 ] || { echo "empty AppImage updater signature" >&2; exit 1; }
 
 # Verify deb metadata and payload.
+expected_package=$(node -e 'const conf=JSON.parse(require("fs").readFileSync("src-tauri/tauri.conf.json","utf8")); process.stdout.write(conf.productName.replace(/([a-z0-9])([A-Z])/g,"$1-$2").toLowerCase())')
 control=$(dpkg-deb -f "$output/$deb_name" Package Version Architecture Depends)
-echo "$control" | grep -qx 'Package: devenvlite' || { echo "unexpected deb package name" >&2; exit 1; }
+echo "$control" | grep -qx "Package: $expected_package" || { echo "unexpected deb package name (expected $expected_package): $control" >&2; exit 1; }
 echo "$control" | grep -qx "Version: $version" || { echo "incorrect deb version" >&2; exit 1; }
 echo "$control" | grep -qx "Architecture: $arch" || { echo "incorrect deb architecture" >&2; exit 1; }
-for dep in libwebkit2gtk-4.1-0 libgtk-3-0; do
+for dep in libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2; do
 	echo "$control" | grep -q "$dep" || { echo "missing deb dependency: $dep" >&2; exit 1; }
 done
 members=$(ar t "$output/$deb_name")

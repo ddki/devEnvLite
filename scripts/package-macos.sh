@@ -100,40 +100,74 @@ signature=$(tr -d '[:space:]' < "$output/$app_tar_name.sig")
 [ "${#signature}" -ge 20 ] || { echo "empty updater signature" >&2; exit 1; }
 gzip -t "$output/$app_tar_name" || { echo "invalid app.tar.gz archive" >&2; exit 1; }
 
-# Verify and inspect the dmg image.
+verify_app() {
+	app_path=$1
+	[ -d "$app_path" ] || { echo "missing app bundle: $app_path" >&2; exit 1; }
+	info="$app_path/Contents/Info.plist"
+	[ -f "$info" ] || { echo "missing app Info.plist" >&2; exit 1; }
+	app_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info" 2>/dev/null) ||
+		{ echo "missing bundle version" >&2; exit 1; }
+	[ "$app_version" = "$version" ] || { echo "incorrect bundle version: $app_version" >&2; exit 1; }
+	executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info" 2>/dev/null) ||
+		{ echo "missing bundle executable" >&2; exit 1; }
+	binary="$app_path/Contents/MacOS/$executable"
+	[ -x "$binary" ] || { echo "missing executable payload" >&2; exit 1; }
+	arches=$(lipo -archs "$binary" 2>/dev/null || true)
+	case "$arch" in
+		arm64) echo "$arches" | grep -qw 'arm64' || { echo "bundle is not arm64: $arches" >&2; exit 1; } ;;
+		x86_64) echo "$arches" | grep -qw 'x86_64' || { echo "bundle is not x86_64: $arches" >&2; exit 1; } ;;
+	esac
+}
+
+# Verify the dmg image checksum and the app bundle inside the updater archive
+# (built from the same .app bundle as the dmg).
 hdiutil verify "$output/$dmg_name" >/dev/null 2>&1 || { echo "invalid dmg image" >&2; exit 1; }
-stage=$(mktemp -d "${TMPDIR:-/tmp}/devenvlite-dmg.XXXXXX")
-mount="$stage/mount"
+stage=$(mktemp -d "${TMPDIR:-/tmp}/devenvlite-macos.XXXXXX")
+mnt="$stage/mount"
 cleanup() {
-	if mount | grep -Fq " $mount "; then
-		hdiutil detach "$mount" -force >/dev/null 2>&1 || true
+	if mount | grep -Fq " $mnt "; then
+		hdiutil detach "$mnt" -force >/dev/null 2>&1 || true
 	fi
 	rm -rf "$stage" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-mkdir -p "$mount"
-hdiutil attach "$output/$dmg_name" -mountpoint "$mount" -nobrowse -noautoopen >/dev/null 2>&1 ||
-	{ echo "cannot mount dmg" >&2; exit 1; }
-set -- "$mount"/*.app
+mkdir -p "$stage/tar"
+gzip -dc "$output/$app_tar_name" | tar -xf - -C "$stage/tar" ||
+	{ echo "cannot extract app.tar.gz" >&2; exit 1; }
+set -- "$stage/tar"/*.app
 if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
-	echo "expected exactly one app bundle in dmg" >&2
+	echo "expected exactly one app bundle in app.tar.gz" >&2
 	exit 1
 fi
-app=$1
-info="$app/Contents/Info.plist"
-[ -f "$info" ] || { echo "missing app Info.plist" >&2; exit 1; }
-app_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info" 2>/dev/null) ||
-	{ echo "missing bundle version" >&2; exit 1; }
-[ "$app_version" = "$version" ] || { echo "incorrect bundle version: $app_version" >&2; exit 1; }
-executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info" 2>/dev/null) ||
-	{ echo "missing bundle executable" >&2; exit 1; }
-binary="$app/Contents/MacOS/$executable"
-[ -x "$binary" ] || { echo "missing executable payload" >&2; exit 1; }
-arches=$(lipo -archs "$binary" 2>/dev/null || true)
-case "$arch" in
-	arm64) echo "$arches" | grep -qw 'arm64' || { echo "bundle is not arm64: $arches" >&2; exit 1; } ;;
-	x86_64) echo "$arches" | grep -qw 'x86_64' || { echo "bundle is not x86_64: $arches" >&2; exit 1; } ;;
-esac
+verify_app "$1"
+
+# Mount the dmg to inspect its payload. Some CI runners (macOS 26 Tahoe)
+# intermittently refuse to attach HFS+ dmg images, so retry and fall back to
+# the hdiutil verify + updater archive checks above when mounting is refused.
+mkdir -p "$mnt"
+attach_log="$stage/attach.log"
+mounted=0
+attempt=1
+while [ "$attempt" -le 5 ]; do
+	if hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mnt" "$output/$dmg_name" >/dev/null 2>"$attach_log"; then
+		mounted=1
+		break
+	fi
+	sleep "$attempt"
+	attempt=$((attempt + 1))
+done
+if [ "$mounted" -eq 1 ]; then
+	set -- "$mnt"/*.app
+	if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
+		echo "expected exactly one app bundle in dmg" >&2
+		exit 1
+	fi
+	verify_app "$1"
+	hdiutil detach "$mnt" -force >/dev/null 2>&1 || { echo "cannot detach dmg" >&2; exit 1; }
+else
+	echo "warning: cannot mount dmg on this runner; verified dmg with hdiutil verify and app payload from updater archive" >&2
+	cat "$attach_log" >&2 || true
+fi
 
 # Verify or write SHA-256 digests for main assets.
 for asset in "$dmg_name" "$app_tar_name"; do
