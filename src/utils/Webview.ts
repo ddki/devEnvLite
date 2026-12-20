@@ -27,4 +27,4 @@ const disableContextMenu = (disable: boolean) => {
 	}
 };
 
-export { disableRefresh, disableContextMenu };
+export { disableContextMenu, disableRefresh };

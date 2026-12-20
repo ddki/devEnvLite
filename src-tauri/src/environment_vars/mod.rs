@@ -1,7 +1,13 @@
+#[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
+pub mod posix;
+#[cfg(target_os = "windows")]
 pub mod windows;
 
 use anyhow::Result;
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
 pub trait EnvironmentVars {
@@ -20,6 +26,19 @@ type EnvironmentVarsImpl = windows::WindowEnvironmentVars;
 
 #[cfg(target_os = "linux")]
 type EnvironmentVarsImpl = linux::LinuxEnvironmentVars;
+
+#[cfg(target_os = "macos")]
+type EnvironmentVarsImpl = macos::MacosEnvironmentVars;
+
+pub fn sort_delimited_value(value: &str, separator: char) -> String {
+	let separator = separator.to_string();
+	let mut values: Vec<&str> = value
+		.split(separator.as_str())
+		.filter(|entry| !entry.is_empty())
+		.collect();
+	values.sort_by_key(|value| value.to_uppercase());
+	values.join(&separator)
+}
 
 pub fn get_environment_vars_manager(
 	env_type: &EnvironmentVarsType,
@@ -44,7 +63,7 @@ impl<T> EnvironmentVarsManager<T> {
 	}
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum EnvironmentVarsType {
 	USER,
 	SYSTEM,
@@ -60,6 +79,7 @@ impl EnvironmentVarsType {
 	}
 
 	// 根据字符串返回对应的枚举变体
+	#[allow(clippy::should_implement_trait)]
 	pub fn from_str(value: &str) -> Result<Self, &'static str> {
 		match value {
 			"user" => Ok(EnvironmentVarsType::USER),
@@ -74,6 +94,94 @@ impl std::fmt::Display for EnvironmentVarsType {
 		match self {
 			EnvironmentVarsType::SYSTEM => write!(f, "system"),
 			EnvironmentVarsType::USER => write!(f, "user"),
+		}
+	}
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformCapabilities {
+	pub os: String,
+	pub arch: String,
+	pub supports_env_read: bool,
+	pub supports_env_write: bool,
+	pub supports_collate: bool,
+	pub supports_backup: bool,
+	pub supports_recover: bool,
+	pub supports_apply: bool,
+	pub supports_auto_update: bool,
+	pub note: Option<String>,
+}
+
+pub fn platform_capabilities() -> PlatformCapabilities {
+	let supported = cfg!(any(target_os = "windows", target_os = "linux"));
+	let note = match std::env::consts::OS {
+		"macos" => Some(String::from(
+			"macOS 暂不支持修改系统环境变量，仅支持配置管理",
+		)),
+		"linux" => Some(String::from(
+			"系统级环境变量写入 /etc/environment 可能需要管理员权限；Linux 自动更新仅支持 AppImage",
+		)),
+		_ => None,
+	};
+	PlatformCapabilities {
+		os: String::from(std::env::consts::OS),
+		arch: String::from(std::env::consts::ARCH),
+		supports_env_read: supported,
+		supports_env_write: supported,
+		supports_collate: supported,
+		supports_backup: supported,
+		supports_recover: supported,
+		supports_apply: supported,
+		supports_auto_update: cfg!(any(
+			target_os = "windows",
+			target_os = "linux",
+			target_os = "macos"
+		)),
+		note,
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn sorts_values_case_insensitively_and_drops_empty_entries() {
+		assert_eq!(
+			sort_delimited_value(r"C:\b;C:\A;;C:\c", ';'),
+			r"C:\A;C:\b;C:\c"
+		);
+		assert_eq!(
+			sort_delimited_value("/usr/local/bin::/bin:/usr/bin", ':'),
+			"/bin:/usr/bin:/usr/local/bin"
+		);
+		assert_eq!(sort_delimited_value("", ';'), "");
+	}
+
+	#[test]
+	fn parses_environment_scope_names() {
+		assert_eq!(
+			EnvironmentVarsType::from_str("user").unwrap(),
+			EnvironmentVarsType::USER
+		);
+		assert_eq!(
+			EnvironmentVarsType::from_str("system").unwrap(),
+			EnvironmentVarsType::SYSTEM
+		);
+		assert!(EnvironmentVarsType::from_str("global").is_err());
+	}
+
+	#[test]
+	fn platform_capabilities_match_target() {
+		let caps = platform_capabilities();
+		assert_eq!(caps.os, std::env::consts::OS);
+		assert_eq!(caps.arch, std::env::consts::ARCH);
+		if cfg!(any(target_os = "windows", target_os = "linux")) {
+			assert!(caps.supports_env_write);
+		} else {
+			assert!(!caps.supports_env_write);
+			assert!(caps.note.is_some());
 		}
 	}
 }

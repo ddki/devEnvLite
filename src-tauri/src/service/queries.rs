@@ -13,6 +13,7 @@ impl QueriesService {
 		env_config::Entity::find()
 			.order_by_desc(env_config::Column::IsActive)
 			.order_by_asc(env_config::Column::Sort)
+			.order_by_asc(env_config::Column::Name)
 			.all(db)
 			.await
 	}
@@ -20,8 +21,8 @@ impl QueriesService {
 	pub async fn list_env_configs_with_group_active(db: &DbConn) -> Result<Vec<EnvConfig>, DbErr> {
 		let active_configs = env_config::Entity::find()
 			.filter(env_config::Column::IsActive.eq(true))
-			.order_by_desc(env_config::Column::IsActive)
 			.order_by_asc(env_config::Column::Sort)
+			.order_by_asc(env_config::Column::Name)
 			.all(db)
 			.await?;
 		let result = active_configs
@@ -68,10 +69,16 @@ impl QueriesService {
 			.find_with_related(variable_group::Entity)
 			.all(db)
 			.await?;
-		if let Some((config, groups)) = env_configs.into_iter().next() {
+		if let Some((config, mut groups)) = env_configs.into_iter().next() {
+			groups.sort_by(|a, b| {
+				a.sort
+					.unwrap_or(i32::MAX)
+					.cmp(&b.sort.unwrap_or(i32::MAX))
+					.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+			});
 			let mut vg_list = Vec::new();
-			for g in groups {
-				let group = Self::build_variable_group_with_variables(db, g).await?;
+			for group in groups {
+				let group = Self::build_variable_group_with_variables(db, group).await?;
 				vg_list.push(group);
 			}
 			let mut config = EnvConfig::from(config);
@@ -86,7 +93,7 @@ impl QueriesService {
 		db: &DbConn,
 		id: String,
 	) -> Result<Option<VariableGroup>, DbErr> {
-		let group = Self::get_variable_group(db, id.clone()).await?;
+		let group = Self::get_variable_group(db, id).await?;
 		match group {
 			Some(g) => {
 				let group = Self::build_variable_group_with_variables(db, g).await?;
@@ -105,22 +112,27 @@ impl QueriesService {
 			.filter(variable_group_mapping::Column::GroupId.eq(group.id.clone()))
 			.all(db)
 			.await?;
+		let mut variables: Vec<EnvironmentVariable> = variables
+			.into_iter()
+			.map(EnvironmentVariable::from)
+			.map(|mut var| {
+				if let Some(mapping) = variable_group_mappings
+					.iter()
+					.find(|m| m.variable_id == var.id)
+				{
+					var.sort = mapping.sort;
+				}
+				var
+			})
+			.collect();
+		variables.sort_by(|a, b| {
+			a.sort
+				.unwrap_or(i32::MAX)
+				.cmp(&b.sort.unwrap_or(i32::MAX))
+				.then_with(|| a.key.to_lowercase().cmp(&b.key.to_lowercase()))
+		});
 		let mut group = VariableGroup::from(group);
-		group.variables = Some(
-			variables
-				.into_iter()
-				.map(EnvironmentVariable::from)
-				.map(|mut var| {
-					variable_group_mappings
-						.iter()
-						.find(|m| m.variable_id == var.id)
-						.map(|m| {
-							var.sort = m.sort;
-						});
-					var
-				})
-				.collect(),
-		);
+		group.variables = Some(variables);
 		Ok(group)
 	}
 
@@ -138,10 +150,16 @@ impl QueriesService {
 		db: &DbConn,
 		config_id: String,
 	) -> Result<Vec<VariableGroup>, DbErr> {
-		let groups = variable_group::Entity::find()
+		let mut groups = variable_group::Entity::find()
 			.filter(variable_group::Column::ConfigId.eq(config_id))
 			.all(db)
 			.await?;
+		groups.sort_by(|a, b| {
+			a.sort
+				.unwrap_or(i32::MAX)
+				.cmp(&b.sort.unwrap_or(i32::MAX))
+				.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+		});
 
 		let mut vg_list = Vec::new();
 		for group in groups.iter() {

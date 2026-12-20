@@ -12,12 +12,13 @@ header:
       text: 键
       description: 请勾选需要整理的环境变量
     error:
-      keysNotEmpty: 键不能为空
+      keysNotEmpty: 请至少勾选一个键
       scopesNotEmpty: 范围不能为空
   backup:
     text: 备份
     description: 备份当前系统环境变量
     folder: 备份路径
+    directory: 备份目录
     name: 名称
     error:
       folderNotEmpty: 备份路径不能为空
@@ -26,6 +27,7 @@ header:
     text: 恢复
     description: 从备份中恢复系统环境变量
     warning: 恢复后将覆盖当前系统环境变量，请谨慎操作
+    confirm: 确定要使用该备份恢复环境变量吗？当前同名变量将被覆盖。
     file: 文件路径
     scope: 范围
     error:
@@ -48,6 +50,9 @@ settings:
   log-dir: 日志目录
   directory: 目录
   save: 保存
+  restart-required: 数据目录变更将在重启应用后生效
+  error:
+    directoryNotEmpty: 目录不能为空
 
 config:
   emptyText: 点击“新增配置”创建一个配置吧
@@ -104,10 +109,12 @@ envGroup:
 
 env:
   text: 环境变量
+  empty: 暂无环境变量
   new: 新增
   edit: 编辑
   key: 键
   value: 值
+  value-empty: （空值）
   description: 描述
   sort: 序号
   error:
@@ -151,10 +158,26 @@ message:
   cancel: 取消
   not-empty: 不能为空
   error-format: 格式不正确
+  loading: 加载中...
+  copied: 已复制
+  processing: 处理中...
 
 footer:
   check-update: 检查更新
   connect-failed: 连接更新服务器失败
+
+update:
+  title: 检查更新
+  check: 检查更新
+  up-to-date: 当前已是最新版本
+  available: 发现新版本
+  install: 下载并安装
+  later: 稍后
+  downloading: 正在下载
+  installing: 正在安装...
+  restarting: 安装完成，正在重启应用...
+  failed: 更新失败
+  open-release: 前往发布页
 
 version: 版本
 
@@ -166,3 +189,7 @@ common:
   about: 关于
   help-wiki: 帮助文档
   issue: 反馈问题
+  preview-mode: 浏览器预览模式：系统环境变量操作不可用
+  confirm: 确认操作
+  confirm-delete: 确定要删除吗？此操作不可恢复。
+  unsupported-platform: 当前平台不支持此操作

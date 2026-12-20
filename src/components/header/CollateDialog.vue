@@ -1,52 +1,63 @@
 <template>
 	<Dialog v-model:open="open">
 		<DialogTrigger as-child>
-			<Button @click="open = true">
+			<Button
+				:disabled="disabled"
+				:title="disabled ? t('common.unsupported-platform') : undefined"
+				@click="open = true"
+			>
 				<Blocks />
-				{{ t('header.collate.text') }}
+				{{ t("header.collate.text") }}
 			</Button>
 		</DialogTrigger>
 		<DialogContent class="grid-rows-[auto_minmax(0,1fr)_auto] max-h-[90dvh]">
 			<DialogHeader>
-				<DialogTitle>{{ t('header.collate.text') }}</DialogTitle>
+				<DialogTitle>{{ t("header.collate.text") }}</DialogTitle>
 				<DialogDescription>
-					{{ t('header.collate.description') }}
+					{{ t("header.collate.description") }}
 				</DialogDescription>
 			</DialogHeader>
 			<div class="grid gap-4 py-4 overflow-y-auto">
 				<div class="grid grid-flow-row gap-4">
-					<Label for="name" class="text-left text-base font-bold">
+					<Label class="text-left text-base font-bold">
 						{{ t("header.collate.env-scope.text") }}
 						<span class="text-sm text-muted-foreground font-normal">
 							{{ t("header.collate.env-scope.description") }}
 						</span>
 					</Label>
 					<CheckboxGroupRoot v-model="scopes" @update:model-value="onScopesChange">
-						<div v-for="item in scopesList" :key="item.value" class="flex flex-row items-center gap-2 p-1">
-							<Checkbox :id="item.value" :value="item.value" />
-							<Label :for="item.value">{{ item.label }}</Label>
+						<div
+							v-for="item in scopesList"
+							:key="item.value"
+							class="flex flex-row items-center gap-2 p-1"
+						>
+							<Checkbox :id="`collate-scope-${item.value}`" :value="item.value" />
+							<Label :for="`collate-scope-${item.value}`">{{ item.label }}</Label>
 						</div>
 					</CheckboxGroupRoot>
 				</div>
 				<div class="grid grid-flow-row gap-4">
-					<Label for="username" class="text-left text-base font-bold">
+					<Label class="text-left text-base font-bold">
 						{{ t("header.collate.env-keys.text") }}
 						<span class="text-sm text-muted-foreground font-normal">
 							{{ t("header.collate.env-keys.description") }}
 						</span>
 					</Label>
-					<CheckboxGroupRoot v-model="keys"
-						@update:model-value="(values: string[]) => { console.log('group changed', values) }">
-						<div v-for="item in keyList" :key="item.value" class="flex flex-row items-center gap-2 p-1">
-							<Checkbox :id="item.value" :value="item.value" />
-							<Label :for="item.value">{{ item.label }}</Label>
+					<CheckboxGroupRoot v-model="keys">
+						<div
+							v-for="item in keyList"
+							:key="item.value"
+							class="flex flex-row items-center gap-2 p-1"
+						>
+							<Checkbox :id="`collate-key-${item.value}`" :value="item.value" />
+							<Label :for="`collate-key-${item.value}`">{{ item.label }}</Label>
 						</div>
 					</CheckboxGroupRoot>
 				</div>
 			</div>
 			<DialogFooter>
-				<Button @click="onCollate">
-					{{ t('header.collate.text') }}
+				<Button :disabled="collating" @click="onCollate">
+					{{ t("header.collate.text") }}
 				</Button>
 			</DialogFooter>
 		</DialogContent>
@@ -54,6 +65,12 @@
 </template>
 
 <script setup lang="ts">
+import { Blocks } from "@lucide/vue";
+import { invoke } from "@tauri-apps/api/core";
+import { CheckboxGroupRoot } from "reka-ui";
+import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -66,98 +83,83 @@ import {
 	DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { usePlatformCapabilities } from "@/composables/usePlatformCapabilities";
 import { getEnvironmentVariableScopeList } from "@/constants";
+import { errorMessage } from "@/lib/tauri";
 import type { Res } from "@/types";
-import { invoke } from "@tauri-apps/api/core";
-import { Blocks } from "lucide-vue-next";
-import { CheckboxGroupRoot } from "reka-ui";
-import { reactive, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { toast } from "vue-sonner";
 
 interface CheckInfo {
 	label: string;
 	value: string;
-	checked: boolean;
 }
 
 const { t } = useI18n();
-
-const defaultScopes = (): CheckInfo[] => {
-	return getEnvironmentVariableScopeList(t).map((item) => ({
-		...item,
-		checked: false,
-	}));
-};
+const capabilities = usePlatformCapabilities();
+const disabled = computed(() => capabilities.value !== null && !capabilities.value.supportsCollate);
 
 const open = ref(false);
-
-// 正确指定scopes的类型为string数组
+const collating = ref(false);
 const scopes = ref<string[]>([]);
-const keys = ref([]);
+const keys = ref<string[]>([]);
+const scopesList = ref<CheckInfo[]>([]);
 const keyList = ref<CheckInfo[]>([]);
 
-let scopesList: CheckInfo[] = reactive<CheckInfo[]>(defaultScopes());
-
 const init = () => {
-	scopesList = defaultScopes();
+	scopesList.value = getEnvironmentVariableScopeList(t);
+	scopes.value = [];
+	keys.value = [];
 	keyList.value = [];
 };
 
-const onScopesChange = async (scopes: string[]) => {
-	console.log("onScopesChange: ", scopes);
+const onScopesChange = async (selected: string[] | undefined) => {
 	const title = t("header.collate.text");
-	// 确保传递给invoke的是字符串数组类型
-	const scopesToPass = Array.isArray(scopes) ? scopes : scopes ? [scopes] : [];
-	await invoke<Res<string[]>>("get_os_environment_variable_keys", { scopes: scopesToPass })
-		.then((res) => {
-			if (res.code === "200") {
-				keyList.value = (res.data as string[]).map((item) => {
-					return { label: item, value: item, checked: false };
-				});
-				return;
-			}
-			toast.error(title, {
-				description: `${t("operate.query")}${t("env.text")}${t("message.error")} : ${res.message}`,
-			});
-		})
-		.catch((err) => {
-			console.error(title, err);
-			toast.error(title, {
-				description: `${t("operate.query")}${t("env.text")}${t("message.error")} : ${err.message}`,
-			});
+	const scopesToPass = Array.isArray(selected) ? selected : selected ? [selected] : [];
+	keys.value = [];
+	keyList.value = [];
+	if (scopesToPass.length === 0) {
+		return;
+	}
+	try {
+		const res = await invoke<Res<string[]>>("get_os_environment_variable_keys", {
+			scopes: scopesToPass,
 		});
+		if (res.code === "200" && res.data) {
+			keyList.value = res.data.map((item) => ({ label: item, value: item }));
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	}
 };
 
 const onCollate = async () => {
 	const title = t("header.collate.text");
 	if (scopes.value.length === 0) {
-		toast.warning(title, {
-			description: t("header.collate.error.scopesNotEmpty"),
-		});
+		toast.warning(title, { description: t("header.collate.error.scopesNotEmpty") });
 		return;
 	}
-	await invoke<Res<void>>("collate_os_environment_variables", {
-		keys: keys.value,
-		scopes: scopes.value,
-	})
-		.then((res) => {
-			console.log("onCollate: ", res);
-			if (res.code === "200") {
-				toast.success(title);
-			} else {
-				toast.error(title, {
-					description: `${t("message.error")} : ${res.message}`,
-				});
-			}
-		})
-		.catch((err) => {
-			console.error(title, err);
-			toast.error(title, {
-				description: `${t("message.error")} : ${err.message}`,
-			});
+	if (keys.value.length === 0) {
+		toast.warning(title, { description: t("header.collate.error.keysNotEmpty") });
+		return;
+	}
+	collating.value = true;
+	try {
+		const res = await invoke<Res<void>>("collate_os_environment_variables", {
+			keys: keys.value,
+			scopes: scopes.value,
 		});
-	open.value = false;
+		if (res.code === "200") {
+			toast.success(title, { description: t("message.success") });
+			open.value = false;
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	} finally {
+		collating.value = false;
+	}
 };
 
 watch(open, (newValue) => {

@@ -1,20 +1,19 @@
 <template>
 	<Dialog v-model:open="open">
 		<DialogTrigger as-child>
-			<Button variant="ghost" size="icon">
+			<Button variant="ghost" size="icon" :title="t('header.setting')">
 				<Settings />
 			</Button>
 		</DialogTrigger>
-		<DialogContent>
+		<DialogContent class="max-h-[90dvh] overflow-y-auto">
 			<DialogHeader>
-				<DialogTitle>{{ t('header.setting') }}</DialogTitle>
-				<DialogDescription>
-				</DialogDescription>
+				<DialogTitle>{{ t("header.setting") }}</DialogTitle>
+				<DialogDescription />
 			</DialogHeader>
 			<div class="grid gap-4 py-4">
 				<div class="grid grid-cols-4 items-center gap-4">
 					<Label for="theme" class="text-right">
-						{{ t('settings.theme.text') }}.
+						{{ t("settings.theme.text") }}
 					</Label>
 					<Select v-model="settingData.theme">
 						<SelectTrigger class="col-span-3">
@@ -22,7 +21,7 @@
 						</SelectTrigger>
 						<SelectContent>
 							<SelectGroup>
-								<SelectItem v-for="(item, index) in themeList" :key="index" :value="item.value">
+								<SelectItem v-for="item in themeList" :key="item.value" :value="item.value">
 									{{ item.label }}
 								</SelectItem>
 							</SelectGroup>
@@ -31,7 +30,7 @@
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
 					<Label for="language" class="text-right">
-						{{ t('settings.language') }}
+						{{ t("settings.language") }}
 					</Label>
 					<Select v-model="settingData.language">
 						<SelectTrigger class="col-span-3">
@@ -39,7 +38,7 @@
 						</SelectTrigger>
 						<SelectContent>
 							<SelectGroup>
-								<SelectItem v-for="(item, index) in languageList" :key="index" :value="item.value">
+								<SelectItem v-for="item in languageList" :key="item.value" :value="item.value">
 									{{ item.label }}
 								</SelectItem>
 							</SelectGroup>
@@ -47,50 +46,59 @@
 					</Select>
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label class="text-right">
-						{{ t('settings.home-dir') }}
-					</Label>
-					<LocalFileInput type="folder" v-model="settingData.homeDir" :placeholder="t('settings.home-dir')"
-						class="col-span-3" />
+					<Label class="text-right">{{ t("settings.home-dir") }}</Label>
+					<LocalFileInput
+						v-model="settingData.homeDir"
+						type="folder"
+						:placeholder="t('settings.home-dir')"
+						class="col-span-3"
+					/>
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label class="text-right">
-						{{ t('settings.cache-dir') }}
-					</Label>
-					<LocalFileInput type="folder" v-model="settingData.cacheDir" :placeholder="t('settings.cache-dir')"
-						class="col-span-3" />
+					<Label class="text-right">{{ t("settings.cache-dir") }}</Label>
+					<LocalFileInput
+						v-model="settingData.cacheDir"
+						type="folder"
+						:placeholder="t('settings.cache-dir')"
+						class="col-span-3"
+					/>
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label class="text-right">
-						{{ t('settings.data-dir') }}
-					</Label>
-					<LocalFileInput type="folder" v-model="settingData.dataDir" :placeholder="t('settings.data-dir')"
-						class="col-span-3" />
+					<Label class="text-right">{{ t("settings.data-dir") }}</Label>
+					<LocalFileInput
+						v-model="settingData.dataDir"
+						type="folder"
+						:placeholder="t('settings.data-dir')"
+						class="col-span-3"
+					/>
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label class="text-right">
-						{{ t('settings.env-backup-dir') }}
-					</Label>
-					<LocalFileInput type="folder" v-model="settingData.envBackupDir" :placeholder="t('settings.env-backup-dir')"
-						class="col-span-3" />
+					<Label class="text-right">{{ t("settings.env-backup-dir") }}</Label>
+					<LocalFileInput
+						v-model="settingData.envBackupDir"
+						type="folder"
+						:placeholder="t('settings.env-backup-dir')"
+						class="col-span-3"
+					/>
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label class="text-right">
-						{{ t('settings.log-dir') }}
-					</Label>
-					<LocalFileInput type="folder" v-model="settingData.logDir" :placeholder="t('settings.log-dir')" :disabled="true"
-						class="col-span-3" />
+					<Label class="text-right">{{ t("settings.log-dir") }}</Label>
+					<LocalFileInput
+						v-model="settingData.logDir"
+						type="folder"
+						:placeholder="t('settings.log-dir')"
+						:disabled="true"
+						class="col-span-3"
+					/>
 				</div>
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label class="text-right">
-						{{ t('version') }}
-					</Label>
+					<Label class="text-right">{{ t("version") }}</Label>
 					<Badge>{{ appVersion }}</Badge>
 				</div>
 			</div>
 			<DialogFooter>
-				<Button type="submit" @click="onSave">
-					{{ t('operate.save') }}
+				<Button type="submit" :disabled="saving" @click="onSave">
+					{{ t("operate.save") }}
 				</Button>
 			</DialogFooter>
 		</DialogContent>
@@ -98,6 +106,10 @@
 </template>
 
 <script setup lang="ts">
+import { Settings } from "@lucide/vue";
+import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { LocalFileInput } from "@/components/common/index";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -120,84 +132,49 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { getThemeList, languageList } from "@/constants";
-import type { Res, Setting } from "@/types";
-import { DefaultValue } from "@/types/defaultValue";
-import { getVersion, setTheme } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
-import { useColorMode } from "@vueuse/core";
-import { Settings } from "lucide-vue-next";
-import { getCurrentInstance, reactive, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { toast } from "vue-sonner";
+import { loadSettings, saveSettings } from "@/lib/settings";
+import { errorMessage, getAppVersion } from "@/lib/tauri";
+import { applyTheme } from "@/lib/theme";
+import type { Setting } from "@/types";
 
-const appVersion = await getVersion();
+const appVersion = await getAppVersion();
 const { t, locale } = useI18n();
-const themeList = getThemeList(t);
-const context = getCurrentInstance();
+const themeList = computed(() => getThemeList(t));
+const setting = await loadSettings();
+const settingData = reactive<Setting>({ ...setting });
+const open = ref(false);
+const saving = ref(false);
 
-/**
- * 切换主题
- * @param changeTheme 切换主题
- */
-const setAppTheme = async (changeTheme: string) => {
-	if (changeTheme.includes("light")) {
-		setTheme("light");
-		theme.value = "light";
-	} else if (changeTheme.includes("dark")) {
-		setTheme("dark");
-		theme.value = "dark";
-	} else {
-		setTheme(null);
-		theme.value = "auto";
+const onSave = async () => {
+	const title = t("header.setting");
+	for (const key of ["homeDir", "cacheDir", "dataDir", "envBackupDir"] as const) {
+		if (!settingData[key]?.trim()) {
+			toast.warning(title, { description: t("settings.error.directoryNotEmpty") });
+			return;
+		}
+	}
+	saving.value = true;
+	try {
+		await saveSettings({ ...settingData });
+		await applyTheme(settingData.theme);
+		locale.value = settingData.language;
+		open.value = false;
+		const message =
+			setting.dataDir !== settingData.dataDir
+				? t("settings.restart-required")
+				: t("message.success");
+		toast.success(title, { description: message });
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	} finally {
+		saving.value = false;
 	}
 };
 
-const theme = useColorMode();
-
-const setting =
-	(await invoke<Res<Setting>>("get_settings")
-		.then((res) => {
-			if (res.code === "200") {
-				return res.data;
-			}
-		})
-		.catch(() => {
-			toast.warning(t("header.setting"), {
-				description: `${t("operate.save")}${t("message.failure")}`,
-			});
-		})) || DefaultValue.setting();
-
-console.log("setting", setting);
-// 初始化获取配置主题
-await setAppTheme(setting.theme);
-
-const settingData = reactive<Setting>({
-	...setting,
-});
-const open = ref(false);
-
-const onSave = async () => {
-	await invoke<Res<boolean>>("save_settings", {
-		settings: settingData,
-	})
-		.then(async (res) => {
-			if (res.code === "200") {
-				await setAppTheme(settingData.theme);
-				locale.value = settingData.language;
-				open.value = false;
-				context?.appContext.config.globalProperties.$emitter.emit("reloadApp");
-			}
-		})
-		.catch(() => {
-			toast.error(t("header.setting"), {
-				description: `${t("operate.save")}${t("message.failure")}`,
-			});
-		});
-};
-
 watch(open, async (newValue) => {
-	if (!newValue) {
-		Object.assign(settingData, setting);
+	if (newValue) {
+		const latest = await loadSettings(true);
+		Object.assign(settingData, latest);
 	}
 });
 </script>

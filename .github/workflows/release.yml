@@ -1,181 +1,175 @@
-name: Release CI
+name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Test a stable version tag such as v0.2.0 without publishing'
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 env:
-  NODE_VERSION: '22.18.0'
-  PNPM_VERSION: '10.14.0'
-  app_name: 'DevEnvLite'
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  APPIMAGE_EXTRACT_AND_RUN: '1'
 
 jobs:
-  create-release:
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      release_id: ${{ steps.create-release.outputs.id }}
-      app_version: ${{ steps.get-version.outputs.version }}
-      # app_name: ${{ steps.get-name.outputs.name }}
-
+  build-windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
     steps:
-      - name: 检出代码仓库
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      - name: 设置 Node.js 环境
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - name: Validate tag and prepare the build copy
+        shell: pwsh
+        run: ./scripts/prepare-release.ps1 -Tag $env:RELEASE_TAG
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: mise run setup
+      - run: mise run check
+      - run: mise run test
+      - run: mise run test-ui
+      - name: Build and verify Windows packages
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: mise run bundle-windows
+      - run: mise run verify-package-windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          name: windows-x64
+          if-no-files-found: error
+          path: target/windows/*
 
-      - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
+  build-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: ${{ env.PNPM_VERSION }}
-          run_install: false
-
-      - name: 获取 pnpm 存储目录
-        id: pnpm-cache
-        shell: bash
+          persist-credentials: false
+      - name: Install Tauri Linux build dependencies
         run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - name: 设置 pnpm 缓存
-        uses: actions/cache@v4
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libgtk-3-dev libssl-dev libxdo-dev build-essential patchelf
+      - name: Validate tag and prepare the build copy
+        shell: pwsh
+        run: ./scripts/prepare-release.ps1 -Tag $env:RELEASE_TAG
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: mise run setup
+      - run: mise run check
+      - run: mise run test
+      - run: mise run test-ui
+      - name: Build and verify Linux packages
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: mise run bundle-linux
+      - run: mise run verify-package-linux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
+          name: linux-x64
+          if-no-files-found: error
+          path: target/linux/*
 
-      - name: 安装前端依赖
-        run: pnpm install --frozen-lockfile
-
-      - name: 提取发布说明
-        id: extract-release-notes
-        uses: ffurrer2/extract-release-notes@v2
-        with:
-          changelog_file: CHANGELOG.md
-
-      - name: 获取应用版本
-        id: get-version
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "app_version=$VERSION" >> $GITHUB_ENV
-
-      # - name: 获取应用名称
-      #   id: get-name
-      #   run: |
-      #     NAME=$(node -p "require('./package.json').name")
-      #     echo "name=$NAME" >> $GITHUB_OUTPUT
-      #     echo "app_name=$NAME" >> $GITHUB_ENV
-
-      - name: 创建发布版本
-        id: create-release
-        uses: ncipollo/release-action@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: 'v${{ env.app_version }}'
-          name: '${{ env.app_name }} v${{ env.app_version }}'
-          prerelease: false
-          body: |
-            ## 🎉 发布日志
-            
-            ${{ steps.extract-release-notes.outputs.release_notes }}
-            
-            ---
-          generateReleaseNotes: true
-
-  build-tauri:
-    needs: create-release
-    permissions:
-      contents: write
+  build-macos:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest' # for Arm based macs (M1 and above).
-            args: '--target aarch64-apple-darwin'
-          - platform: 'macos-latest' # for Intel based macs.
-            args: '--target x86_64-apple-darwin'
-          - platform: 'ubuntu-latest'
-            args: ''
-          - platform: 'windows-latest'
-            args: ''
-    
-    runs-on: ${{ matrix.platform }}
+          - target: aarch64-apple-darwin
+            artifact: macos-aarch64
+          - target: x86_64-apple-darwin
+            artifact: macos-x86_64
+    runs-on: macos-latest
     timeout-minutes: 60
-    
     steps:
-      - name: 检出代码仓库
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      - name: 安装 Rust 稳定版
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: 安装依赖 (仅限 Ubuntu)
-        if: matrix.platform == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev webkit2gtk-4.0 libappindicator3-dev librsvg2-dev patchelf openssl
-
-      - name: 设置 Node.js 环境
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-          run_install: false
-
-      - name: 获取 pnpm 存储目录
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - name: 设置 pnpm 缓存
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: 设置 Rust 缓存
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            src-tauri/target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
-
-      - name: 安装 Node.js 依赖
-        run: pnpm install --frozen-lockfile
-
-      - name: 构建 Tauri 应用
-        uses: tauri-apps/tauri-action@v0
+          persist-credentials: false
+      - name: Validate tag and prepare the build copy
+        shell: pwsh
+        run: ./scripts/prepare-release.ps1 -Tag $env:RELEASE_TAG
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Add Rust build target
+        run: mise exec -- rustup target add ${{ matrix.target }}
+      - run: mise run setup
+      - run: mise run check
+      - run: mise run test
+      - run: mise run test-ui
+      - name: Build and verify macOS packages
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_TARGET: ${{ matrix.target }}
+        run: mise run bundle-macos
+      - name: Verify existing macOS packages
+        env:
+          TAURI_TARGET: ${{ matrix.target }}
+        run: mise run verify-package-macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          releaseId: ${{ needs.create-release.outputs.release_id }}
-          args: ${{ matrix.args }}
-          updaterJsonPreferNsis: true
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          path: target/macos/*
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'ddki/devEnvLite'
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+      - name: Verify artifacts and assemble updater manifest
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          mapfile -t digests < <(find packages -type f -name '*.sha256' | sort)
+          test "${#digests[@]}" -eq 8
+          for digest in "${digests[@]}"; do
+            asset="${digest%.sha256}"
+            test -f "$asset"
+            expected=$(tr -d '[:space:]' < "$digest" | tr 'A-F' 'a-f')
+            actual=$(sha256sum "$asset" | cut -d' ' -f1)
+            test "$expected" = "$actual"
+          done
+          test -f "packages/windows-x64/DevEnvLite_${VERSION}_x64-setup.exe"
+          test -f "packages/windows-x64/DevEnvLite_${VERSION}_x64-setup.exe.sig"
+          test -f "packages/windows-x64/DevEnvLite_${VERSION}_x64.msi"
+          test -f "packages/linux-x64/DevEnvLite_${VERSION}_amd64.deb"
+          test -f "packages/linux-x64/DevEnvLite_${VERSION}_amd64.AppImage"
+          test -f "packages/linux-x64/DevEnvLite_${VERSION}_amd64.AppImage.sig"
+          test -f "packages/macos-aarch64/DevEnvLite_${VERSION}_arm64.dmg"
+          test -f "packages/macos-aarch64/DevEnvLite_${VERSION}_arm64.app.tar.gz"
+          test -f "packages/macos-aarch64/DevEnvLite_${VERSION}_arm64.app.tar.gz.sig"
+          test -f "packages/macos-x86_64/DevEnvLite_${VERSION}_x86_64.dmg"
+          test -f "packages/macos-x86_64/DevEnvLite_${VERSION}_x86_64.app.tar.gz"
+          test -f "packages/macos-x86_64/DevEnvLite_${VERSION}_x86_64.app.tar.gz.sig"
+          RELEASE_TAG="$TAG" node scripts/assemble-latest-json.mjs packages latest.json
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq '.sha')" = "$GITHUB_SHA"
+          mapfile -t assets < <(find packages -type f ! -name 'updater.json' | sort)
+          gh release create "$TAG" --verify-tag --generate-notes --title "DevEnvLite $TAG" "${assets[@]}" latest.json

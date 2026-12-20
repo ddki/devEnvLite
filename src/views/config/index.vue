@@ -11,17 +11,19 @@
 			<ApplyConfig />
 		</div>
 		<ScrollArea class="h-full w-full p-2 overflow-hidden sm:mt-1 md:mt-2">
-			<p class="text-secondary-foreground text-center" v-if="(!configs || configs.length < 1)">
+			<p class="text-secondary-foreground text-center" v-if="configs.length < 1">
 				{{ t("config.emptyText") }}
 			</p>
 			<div
 				:class="`grid grid-flow-col grid-cols-1 justify-between items-center hover:bg-secondary rounded-md ${item.currentSelectedClass}`"
-				v-for="item in configs" :key="item.id">
+				v-for="item in configs"
+				:key="item.id"
+			>
 				<div class="flex flex-row gap-2 h-full items-center p-2" @click="selectedConfig(configs, item)">
 					<CircleCheckBig class="text-destructive" v-if="item.isActive" />
 					<File v-else />
 					<div class="grid grid-flow-row w-full justify-start items-center">
-						<span>{{ item.name }}</span>
+						<span class="truncate">{{ item.name }}</span>
 						<span class="text-ellipsis text-nowrap overflow-hidden text-muted-foreground text-xs">
 							{{ item.description }}
 						</span>
@@ -34,24 +36,24 @@
 						</Button>
 					</EditPopover>
 					<DropdownMenu>
-						<DropdownMenuTrigger>
+						<DropdownMenuTrigger as-child>
 							<Button variant="ghost" size="icon">
 								<Ellipsis class="h-4 w-4" />
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent>
-							<DropdownMenuItem>
-								<Switch :model-value="item.isActive" @update:model-value="switchActive(item)" />
+							<DropdownMenuItem @click="switchActive(item)">
+								<Switch :model-value="item.isActive" />
 								<span v-if="item.isActive">{{ t("operate.status.actived") }}</span>
 								<span v-else>{{ t("operate.status.inactive") }}</span>
-							</DropdownMenuItem>
-							<DropdownMenuItem @click="dropdownMenuDelete(item)">
-								<Trash2 class="mr-2 h-4 w-4 text-destructive" />
-								<span class="text-destructive">{{ t("operate.delete") }}</span>
 							</DropdownMenuItem>
 							<DropdownMenuItem @click="dropdownMenuExport(item)">
 								<FileDown class="mr-2 h-4 w-4" />
 								<span>{{ t("operate.export") }}</span>
+							</DropdownMenuItem>
+							<DropdownMenuItem @click="dropdownMenuDelete(item)">
+								<Trash2 class="mr-2 h-4 w-4 text-destructive" />
+								<span class="text-destructive">{{ t("operate.delete") }}</span>
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
@@ -62,6 +64,11 @@
 </template>
 
 <script setup lang="ts">
+import { CircleCheckBig, Ellipsis, File, FileDown, FilePlus, Pencil, Trash2 } from "@lucide/vue";
+import { invoke } from "@tauri-apps/api/core";
+import { onMounted, provide, type Ref, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { ApplyConfig, EditPopover, ImportDialog } from "@/components/config";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,152 +79,102 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
+import { confirmAction, errorMessage } from "@/lib/tauri";
 import type { EnvConfig, Res } from "@/types";
-import { invoke } from "@tauri-apps/api/core";
-import {
-	CircleCheckBig,
-	Ellipsis,
-	File,
-	FileDown,
-	FilePlus,
-	Pencil,
-	Trash2,
-} from "lucide-vue-next";
-import { type Ref, getCurrentInstance, onMounted, provide, ref } from "vue";
-import { useI18n } from "vue-i18n";
-import { toast } from "vue-sonner";
+import { DefaultValue } from "@/types/defaultValue";
 
 interface ConfigData extends EnvConfig {
-	// 当前选择项的样式
 	currentSelectedClass?: string;
 }
 
 const model = defineModel<EnvConfig>();
-
-const emits = defineEmits(["update:modelValue"]);
-const context = getCurrentInstance();
-
 const { t } = useI18n();
-
 const configs = ref<ConfigData[]>([]);
 
-// 从后端获取配置列表
-const listEnvConfigs = async () => {
-	return await invoke<Res<EnvConfig[]>>("list_env_configs")
-		.then((res) => {
-			if (res.code === "200") {
-				return res.data;
-			}
-			toast.error(`${t("operate.query")}${t("config.text")}`, {
-				description: res.message || t("message.error"),
-			});
-		})
-		.catch((e) => {
-			toast.error(`${t("operate.query")}${t("config.text")}`, {
-				description: `${t("message.error")}: ${e.message}`,
-			});
-		});
+const listEnvConfigs = async (): Promise<EnvConfig[]> => {
+	const res = await invoke<Res<EnvConfig[]>>("list_env_configs");
+	if (res.code !== "200" || !res.data) {
+		throw new Error(res.message || t("message.error"));
+	}
+	return res.data;
 };
 
-// 加载配置列表，并设置第一个为选中项
 const loadSettings = async () => {
-	await listEnvConfigs().then((res) => {
-		if (res) {
-			configs.value = res;
-			// 设置第一个为选中项
-			if (configs.value.length > 0) {
-				selectedConfig(configs.value, configs.value[0]);
-			}
+	try {
+		const res = await listEnvConfigs();
+		configs.value = res.map((item) => ({ ...item }));
+		if (configs.value.length === 0) {
+			model.value = { ...DefaultValue.envConfig(), id: "" };
+			return;
 		}
-	});
+		const selectedId = model.value?.id;
+		const target = configs.value.find((item) => item.id === selectedId) || configs.value[0];
+		selectedConfig(configs.value, target);
+	} catch (err) {
+		toast.error(`${t("operate.query")}${t("config.text")}`, {
+			description: errorMessage(err),
+		});
+	}
 };
 
 onMounted(() => {
-	loadSettings();
+	void loadSettings();
 });
 
-// 设置选中项
-const selectedConfig = (configs: ConfigData[], config: ConfigData) => {
-	// biome-ignore lint/complexity/noForEach: <explanation>
-	configs.forEach((item) => {
-		if (item.id === config.id) {
-			item.currentSelectedClass = "bg-secondary";
-			return;
-		}
-		item.currentSelectedClass = "";
-	});
-	model.value = {
-		...config,
-	};
+const selectedConfig = (list: ConfigData[], config: ConfigData) => {
+	for (const item of list) {
+		item.currentSelectedClass = item.id === config.id ? "bg-secondary" : "";
+	}
+	model.value = { ...config };
 };
 
-// 切换选中项
 const switchActive = async (config: ConfigData) => {
-	console.log("switchActive", config);
-	await invoke<Res<void>>("update_env_config", {
-		config: {
-			...config,
-			isActive: !config.isActive,
-		},
-	})
-		.then(async (res) => {
-			if (res.code === "200") {
-				await loadSettings();
-			} else {
-				toast.error(t("operate.active"), {
-					description: res.message || t("message.error"),
-				});
-			}
-		})
-		.catch((e) => {
-			toast.error(t("operate.active"), {
-				description: `${t("message.error")}: ${e.message}`,
-			});
+	const title = t("operate.active");
+	try {
+		const res = await invoke<Res<void>>("update_env_config", {
+			config: { ...config, isActive: !config.isActive },
 		});
+		if (res.code === "200") {
+			await loadSettings();
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	}
 };
 
-// 删除
 const dropdownMenuDelete = async (config: ConfigData) => {
-	await invoke<Res<void>>("delete_env_config_transaction", { id: config.id })
-		.then(async (res) => {
-			if (res.code === "200") {
-				await loadSettings();
-				context?.appContext.config.globalProperties.$emitter.emit("reloadApp");
-				toast.success(`${t("operate.delete")}${t("config.text")}`, {
-					description: t("message.success"),
-				});
-			} else {
-				toast.error(`${t("operate.delete")}${t("config.text")}`, {
-					description: res.message || t("message.error"),
-				});
-			}
-		})
-		.catch((e) => {
-			toast.error(`${t("operate.delete")}${t("config.text")}`, {
-				description: `${t("message.error")}: ${e.message}`,
-			});
-		});
+	const title = `${t("operate.delete")}${t("config.text")}`;
+	const confirmed = await confirmAction(title, t("common.confirm-delete"));
+	if (!confirmed) {
+		return;
+	}
+	try {
+		const res = await invoke<Res<void>>("delete_env_config_transaction", { id: config.id });
+		if (res.code === "200") {
+			await loadSettings();
+			toast.success(title, { description: t("message.success") });
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	}
 };
 
-// 导出配置
 const dropdownMenuExport = async (config: ConfigData) => {
-	await invoke<Res<void>>("export_env_config", { id: config.id })
-		.then(async (res) => {
-			if (res.code === "200") {
-				toast.success(`${t("operate.export")}${t("config.text")}`, {
-					description: t("message.success"),
-				});
-			} else {
-				toast.error(`${t("operate.export")}${t("config.text")}`, {
-					description: res.message || t("message.error"),
-				});
-			}
-		})
-		.catch((e) => {
-			toast.error(`${t("operate.export")}${t("config.text")}`, {
-				description: `${t("message.error")}: ${e.message}`,
-			});
-		});
+	const title = `${t("operate.export")}${t("config.text")}`;
+	try {
+		const res = await invoke<Res<void>>("export_env_config", { id: config.id });
+		if (res.code === "200") {
+			toast.success(title, { description: t("message.success") });
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	}
 };
 
 const checkConfigNameHasExists = async (
@@ -225,33 +182,24 @@ const checkConfigNameHasExists = async (
 	excludeConfigId: string | undefined,
 	title: string,
 ): Promise<boolean> => {
-	return (
-		(await invoke<Res<boolean>>("check_config_name_exists", {
-			configName: configName,
-			excludeConfigId: excludeConfigId,
-		})
-			.then((res) => {
-				if (res.code === "200") {
-					if (res.data) {
-						toast.warning(title, {
-							description: t("config.error.nameExists"),
-						});
-						return true;
-					}
-				} else {
-					toast.error(title, {
-						description: `${t("message.error")} : ${res.message}`,
-					});
-					return true;
-				}
-			})
-			.catch((err) => {
-				toast.error(title, {
-					description: `${t("message.error")} : ${err.message}`,
-				});
+	try {
+		const res = await invoke<Res<boolean>>("check_config_name_exists", {
+			configName,
+			excludeConfigId,
+		});
+		if (res.code === "200") {
+			if (res.data) {
+				toast.warning(title, { description: t("config.error.nameExists") });
 				return true;
-			})) || false
-	);
+			}
+			return false;
+		}
+		toast.error(title, { description: res.message || t("message.error") });
+		return true;
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+		return true;
+	}
 };
 
 provide<Ref<EnvConfig[]>>("envConfigs", configs);

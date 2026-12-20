@@ -12,25 +12,27 @@ header:
       text: Keys
       description: Please select the environment variables that you want to collate.
     error:
-      keysNotEmpty: Keys is not empty.
-      scopesNotEmpty: Scopes is not empty.
+      keysNotEmpty: Please select at least one key.
+      scopesNotEmpty: Scopes cannot be empty.
   backup:
     text: Backup
     description: Backup current system environment variables.
     folder: Backup Folder
+    directory: Backup directory
     name: Backup Name
     error:
-      folderNotEmpty: Backup folder is not empty.
-      nameNotEmpty: Backup name is not empty.
+      folderNotEmpty: Backup folder cannot be empty.
+      nameNotEmpty: Backup name cannot be empty.
   recover:
     text: Recover
     description: Recover current system environment variables.
     warning: Recover will overwrite current system environment variables, please operate with caution.
+    confirm: Restore environment variables from this backup? Existing values will be overwritten.
     file: Recover File Path
     scope: Recover Scope
     error:
-      fileNotEmpty: Recover file path is not empty.
-      scopeNotEmpty: Recover scope is not empty.
+      fileNotEmpty: Recover file path cannot be empty.
+      scopeNotEmpty: Recover scope cannot be empty.
   setting: Setting
   theme: Theme
 
@@ -48,6 +50,9 @@ settings:
   log-dir: Log Directory
   directory: Directory
   save: Save
+  restart-required: Changing the data directory takes effect after restarting the app.
+  error:
+    directoryNotEmpty: Directory cannot be empty.
 
 config:
   emptyText: Click on "New Config" to create a new configuration.
@@ -82,9 +87,9 @@ config:
   description: Config's Description
   sort: Config's Sort
   error:
-    nameNotEmpty: Name is not empty.
-    scopesNotEmpty: Scope is not empty.
-    nameExists: Name has already been.
+    nameNotEmpty: Name cannot be empty.
+    scopesNotEmpty: Scope cannot be empty.
+    nameExists: Name already exists.
     missId: Missing config's unique identifier.
 
 envGroup:
@@ -98,24 +103,26 @@ envGroup:
   sort: Group's Sort
   error:
     selectConfig: Please select a configuration first.
-    nameNotEmpty: Name is not empty.
-    nameExists: Name has already been.
+    nameNotEmpty: Name cannot be empty.
+    nameExists: Name already exists.
     missId: Missing group unique identifier.
 
 env:
   text: Environment Variable
+  empty: No environment variables yet.
   new: New Environment Variable
   edit: Edit Environment Variable
   key: Key
   value: Value
+  value-empty: (empty value)
   description: Description
   sort: Serial Number
   error:
     selectGroup: Please select a group first.
     checkScope: Please check a scope first.
-    keyNotEmpty: Key is not empty.
-    valueNotEmpty: Value is not empty.
-    keyExists: Key has already been.
+    keyNotEmpty: Key cannot be empty.
+    valueNotEmpty: Value cannot be empty.
+    keyExists: Key already exists.
     missKey: Missing key.
   scope:
     text: Scope
@@ -140,7 +147,7 @@ operate:
   close: "Close "
   clear: "Clear "
   status:
-    actived: Actived
+    actived: Active
     inactive: Inactive
 message:
   error: An error has occurred.
@@ -149,12 +156,28 @@ message:
   failure: Failure
   confirm: Confirm
   cancel: Cancel
-  not-empty: " is not empty"
-  error-format: " is not in the correct format"
+  not-empty: " cannot be empty"
+  error-format: " format is invalid"
+  loading: Loading...
+  copied: Copied
+  processing: Processing...
 
 footer:
   check-update: Check Update
-  connect-failed: Connect to server for updating failed.
+  connect-failed: Failed to connect to the update server.
+
+update:
+  title: Check for updates
+  check: Check for updates
+  up-to-date: You are using the latest version.
+  available: Update available
+  install: Download and install
+  later: Later
+  downloading: Downloading
+  installing: Installing...
+  restarting: Installed, restarting the app...
+  failed: Update failed
+  open-release: Open release page
 
 version: Version
 component:
@@ -165,3 +188,7 @@ common:
   about: About
   help-wiki: Help Wiki
   issue: Issue
+  preview-mode: "Browser preview mode: system environment variable operations are disabled"
+  confirm: Confirm action
+  confirm-delete: Are you sure you want to delete this? This cannot be undone.
+  unsupported-platform: This operation is not supported on the current platform

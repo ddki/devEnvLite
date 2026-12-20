@@ -1,4 +1,3 @@
-use lombok::{Getter, Setter};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::Manager;
@@ -14,15 +13,17 @@ pub enum Theme {
 	Dark,
 }
 
-impl Theme {
-	pub fn to_string(&self) -> String {
+impl std::fmt::Display for Theme {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Theme::Auto => String::from("auto"),
-			Theme::Light => String::from("light"),
-			Theme::Dark => String::from("dark"),
+			Theme::Auto => write!(f, "auto"),
+			Theme::Light => write!(f, "light"),
+			Theme::Dark => write!(f, "dark"),
 		}
 	}
+}
 
+impl Theme {
 	pub fn from_string(s: &str) -> Self {
 		match s {
 			"auto" => Theme::Auto,
@@ -33,7 +34,7 @@ impl Theme {
 	}
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Getter, Setter)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
 	theme: Theme,
 	language: String,
@@ -54,13 +55,13 @@ impl Settings {
 		let home_dir = app
 			.path()
 			.app_data_dir()
-			.expect("Failed to get home directory");
+			.expect("Failed to get app data directory");
 		let cache_dir = home_dir.join("cache");
 		let data_dir = home_dir.join("data");
 		let log_dir = app
 			.path()
 			.app_log_dir()
-			.expect("Failed to get log directory");
+			.unwrap_or_else(|_| home_dir.join("logs"));
 		let env_backup_dir = home_dir.join("backup");
 		let settings = Self {
 			theme: Theme::Auto,
@@ -69,13 +70,12 @@ impl Settings {
 			cache_dir: cache_dir.into_os_string().to_string_lossy().to_string(),
 			data_dir: data_dir.into_os_string().to_string_lossy().to_string(),
 			log_dir: log_dir.into_os_string().to_string_lossy().to_string(),
-			env_backup_dir: env_backup_dir
-				.into_os_string()
-				.to_string_lossy()
-				.to_string(),
+			env_backup_dir: env_backup_dir.to_string_lossy().to_string(),
 		};
-		settings.create_dir().expect("Failed to create directories");
-		return settings;
+		if let Err(e) = settings.create_dir() {
+			log::error!("创建应用目录失败: {e:?}");
+		}
+		settings
 	}
 
 	pub fn load_from_store<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> anyhow::Result<Self> {
@@ -84,32 +84,32 @@ impl Settings {
 		let theme = store
 			.get("theme")
 			.and_then(|v| v.as_str().map(Theme::from_string))
-			.unwrap_or_else(|| default_settings.theme);
+			.unwrap_or(default_settings.theme);
 		let language = store
 			.get("language")
 			.and_then(|v| v.as_str().map(String::from))
-			.unwrap_or_else(|| default_settings.language);
+			.unwrap_or(default_settings.language);
 		let home_dir = store
 			.get("home_dir")
 			.and_then(|v| v.as_str().map(String::from))
-			.unwrap_or_else(|| default_settings.home_dir);
+			.unwrap_or(default_settings.home_dir);
 		let cache_dir = store
 			.get("cache_dir")
 			.and_then(|v| v.as_str().map(String::from))
-			.unwrap_or_else(|| default_settings.cache_dir);
+			.unwrap_or(default_settings.cache_dir);
 		let data_dir = store
 			.get("data_dir")
 			.and_then(|v| v.as_str().map(String::from))
-			.unwrap_or_else(|| default_settings.data_dir);
+			.unwrap_or(default_settings.data_dir);
 		let log_dir = store
 			.get("log_dir")
 			.and_then(|v| v.as_str().map(String::from))
-			.unwrap_or_else(|| default_settings.log_dir);
+			.unwrap_or(default_settings.log_dir);
 		let env_backup_dir = store
 			.get("env_backup_dir")
 			.and_then(|v| v.as_str().map(String::from))
-			.unwrap_or_else(|| default_settings.env_backup_dir);
-		Ok(Self {
+			.unwrap_or(default_settings.env_backup_dir);
+		let settings = Self {
 			theme,
 			language,
 			home_dir,
@@ -117,26 +117,29 @@ impl Settings {
 			data_dir,
 			log_dir,
 			env_backup_dir,
-		})
+		};
+		settings.create_dir()?;
+		Ok(settings)
 	}
 
-	fn create_dir(&self) -> anyhow::Result<()> {
-		let home_dir = std::path::Path::new(&self.home_dir);
-		let cache_dir = std::path::Path::new(&self.cache_dir);
-		let data_dir = std::path::Path::new(&self.data_dir);
-		let env_backup_dir = std::path::Path::new(&self.env_backup_dir);
+	pub fn get_data_dir(&self) -> String {
+		self.data_dir.clone()
+	}
 
-		if !home_dir.exists() {
-			std::fs::create_dir_all(home_dir)?;
-		}
-		if !cache_dir.exists() {
-			std::fs::create_dir_all(cache_dir)?;
-		}
-		if !data_dir.exists() {
-			std::fs::create_dir_all(data_dir)?;
-		}
-		if !env_backup_dir.exists() {
-			std::fs::create_dir_all(env_backup_dir)?;
+	pub fn get_env_backup_dir(&self) -> String {
+		self.env_backup_dir.clone()
+	}
+
+	pub fn create_dir(&self) -> anyhow::Result<()> {
+		for dir in [
+			&self.home_dir,
+			&self.cache_dir,
+			&self.data_dir,
+			&self.env_backup_dir,
+		] {
+			if !dir.trim().is_empty() {
+				std::fs::create_dir_all(dir)?;
+			}
 		}
 		Ok(())
 	}
@@ -145,20 +148,16 @@ impl Settings {
 		&self,
 		app: &tauri::AppHandle<R>,
 	) -> anyhow::Result<()> {
+		self.create_dir()?;
 		let store = app.store("settings.json")?;
-		store.set("theme", json!(&self.theme.to_string()));
+		store.set("theme", json!(self.theme.to_string()));
 		store.set("language", json!(&self.language));
 		store.set("home_dir", json!(&self.home_dir));
 		store.set("cache_dir", json!(&self.cache_dir));
 		store.set("data_dir", json!(&self.data_dir));
 		store.set("log_dir", json!(&self.log_dir));
 		store.set("env_backup_dir", json!(&self.env_backup_dir));
-		match self.create_dir() {
-			Ok(()) => {
-				store.save()?;
-				Ok(())
-			}
-			Err(e) => Err(e),
-		}
+		store.save()?;
+		Ok(())
 	}
 }

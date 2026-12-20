@@ -38,4 +38,4 @@ const getThemeList = (t: (key: string) => string) => {
 	];
 };
 
-export { getEnvironmentVariableScopeList, languageList, getThemeList, EnvironmentVariableScope };
+export { EnvironmentVariableScope, getEnvironmentVariableScopeList, getThemeList, languageList };

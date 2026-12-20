@@ -1,9 +1,9 @@
 <template>
 	<div class="h-full w-full grid grid-rows-[3.5rem_1fr]">
 		<div class="flex flex-row justify-between items-center px-2 border-b">
-			<div class="flex flex-row gap-1 items-center">
-				<CircleCheckBig class="text-destructive" v-if="config.isActive" />
-				<span>{{ config.name }}</span>
+			<div class="flex flex-row gap-1 items-center min-w-0">
+				<CircleCheckBig class="text-destructive shrink-0" v-if="config.isActive" />
+				<span class="truncate">{{ config.name }}</span>
 				<span class="text-ellipsis text-nowrap overflow-hidden text-muted-foreground text-xs">
 					{{ config.description }}
 				</span>
@@ -16,75 +16,66 @@
 			</EditVariableGroup>
 		</div>
 		<ScrollArea class="h-full w-full p-2 overflow-hidden">
-			<div class="grid grid-flow-row">
-				<VariableGroupComponent v-for="group in variableGroupListState" :data="group" />
+			<p v-if="variableGroupListState.length === 0" class="text-center text-sm text-muted-foreground">
+				{{ t("envGroup.emptyText") }}
+			</p>
+			<div class="grid grid-flow-row gap-1">
+				<VariableGroupComponent
+					v-for="group in variableGroupListState"
+					:key="group.id"
+					:data="group"
+				/>
 			</div>
 		</ScrollArea>
 	</div>
 </template>
 
 <script setup lang="ts">
+import { Blocks, CircleCheckBig } from "@lucide/vue";
+import { invoke } from "@tauri-apps/api/core";
+import { provide, type Ref, ref, toRef, toRefs, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { EditVariableGroup, VariableGroup as VariableGroupComponent } from "@/components/envs";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { Res, VariableGroup } from "@/types";
-import type { EnvConfig } from "@/types";
-import { invoke } from "@tauri-apps/api/core";
-import { Blocks, CircleCheckBig } from "lucide-vue-next";
-import { type Ref, provide, ref, toRef, toRefs, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { toast } from "vue-sonner";
+import { errorMessage } from "@/lib/tauri";
+import type { EnvConfig, Res, VariableGroup } from "@/types";
 
 interface Props {
 	config: EnvConfig;
 }
-
 const props = defineProps<Props>();
-
 const { config } = toRefs(props);
-
-console.log("props[group-env-index]:", props);
-
 const { t } = useI18n();
-
 const variableGroupListState = ref<VariableGroup[]>([]);
 
-// 根据配置ID加载环境变量组列表
 const loadVariableGroupList = async (configId: string | undefined) => {
-	console.log("loadVariableGroupList:", configId);
 	const title = `${t("operate.query")}${t("envGroup.text")}`;
 	if (!configId) {
-		toast.error(title, {
-			description: `${t("config.id")}${t("message.not-empty")}`,
-		});
+		variableGroupListState.value = [];
 		return;
 	}
-	await invoke<Res<VariableGroup[]>>("list_variable_groups_with_variables", { configId })
-		.then(async (res) => {
-			if (res.code === "200") {
-				variableGroupListState.value = res.data || [];
-			} else {
-				toast.error(title, {
-					description: `${t("message.error")}: ${res.message}`,
-				});
-			}
-		})
-		.catch((e) => {
-			toast.error(title, {
-				description: `${t("message.error")}: ${e.message}`,
-			});
+	try {
+		const res = await invoke<Res<VariableGroup[]>>("list_variable_groups_with_variables", {
+			configId,
 		});
+		if (res.code === "200") {
+			variableGroupListState.value = res.data || [];
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	}
 };
 
-// 初始化加载环境变量组列表
-await loadVariableGroupList(config.value.id);
-
-// 监听配置ID变化，重新加载环境变量组列表
 watch(
 	() => config.value.id,
-	async (newValue, _oldValue) => {
-		await loadVariableGroupList(newValue);
+	(configId) => {
+		void loadVariableGroupList(configId);
 	},
+	{ immediate: true },
 );
 
 provide("configId", toRef(config.value, "id"));

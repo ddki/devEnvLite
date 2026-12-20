@@ -1,29 +1,26 @@
 import { createApp } from "vue";
 
 import App from "./App.vue";
+import { loadSettings } from "./lib/settings";
+import { applyTheme, watchSystemTheme } from "./lib/theme";
 import { createI18nInstance } from "./locales";
 import "./styles/index.css";
-import mitt from "mitt";
 import { disableContextMenu, disableRefresh } from "./utils/Webview";
 
-const emitter = mitt();
-emitter.on("reloadApp", () => {
-	window.location.reload();
-});
+const settings = await loadSettings();
+await applyTheme(settings.theme);
+watchSystemTheme(() => settings.theme);
 
 const app = createApp(App);
-app.config.globalProperties.$emitter = emitter;
 app.use(await createI18nInstance());
 app.mount("#main");
 
 const setup = async () => {
-	const env = import.meta.env.MODE || "development";
-	const disable = env === "production";
-	console.log("app setup... ", import.meta.env.MODE, env);
+	const isProduction = import.meta.env.PROD;
 	// 禁止刷新
-	disableRefresh(disable);
+	disableRefresh(isProduction);
 	// 禁止右键菜单
-	disableContextMenu(disable);
+	disableContextMenu(isProduction);
 };
 
 await setup();

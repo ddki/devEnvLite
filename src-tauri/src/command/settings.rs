@@ -6,8 +6,8 @@ use crate::model::Settings;
 #[tauri::command]
 pub async fn get_settings<R: Runtime>(app: tauri::AppHandle<R>) -> SResult<Settings> {
 	match Settings::load_from_store(&app) {
-		Ok(settings) => Ok(Success::success(settings)),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(settings) => Ok(Success::ok(settings)),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
@@ -17,7 +17,7 @@ pub async fn save_settings<R: Runtime>(
 	settings: Settings,
 ) -> SResult<()> {
 	match settings.save_to_store(&app) {
-		Ok(()) => Ok(Success::success(())),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(()) => Ok(Success::ok(())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }

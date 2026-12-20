@@ -1,0 +1,89 @@
+# 工具安装包。仅改写本项目使用的发布路径，保留 mise 的签名和校验流程。
+[settings]
+node.mirror_url = "https://npmmirror.com/mirrors/node/"
+
+[settings.url_replacements]
+"https://github.com/pnpm/pnpm/releases/download/" = "https://mirrors.sjtug.sjtu.edu.cn/github-release/pnpm/pnpm/releases/download/"
+"https://github.com/astral-sh/python-build-standalone/releases/download/" = "https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone/"
+"https://static.rust-lang.org/rustup/" = "https://rsproxy.cn/rustup/"
+
+# 工具自身发出的请求不经过 mise 的 URL 改写。Cargo 依赖源见 .cargo/config.toml。
+# prepare-release 在 GitHub Runner 上会移除本节及 [settings]，改用上游源。
+[env]
+PNPM_CONFIG_REGISTRY = "https://registry.npmmirror.com/"
+RUSTUP_DIST_SERVER = "https://rsproxy.cn"
+RUSTUP_UPDATE_ROOT = "https://rsproxy.cn/rustup"
+PIP_INDEX_URL = "https://pypi.tuna.tsinghua.edu.cn/simple/"
+UV_DEFAULT_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple/"
+VITE_APP_TITLE = "DevEnvLite"
+
+[tools]
+node = "26.15.1"
+pnpm = "12.30.1"
+python = "3.15.3"
+rust = { version = "1.100.1", components = ["rustfmt", "clippy"] }
+
+[tasks.setup]
+description = "Install locked frontend dependencies"
+run = "pnpm install --frozen-lockfile"
+
+[tasks.dev]
+description = "Launch the Tauri desktop app with hot reload"
+run = "pnpm run tauri dev"
+
+[tasks.web]
+description = "Preview the frontend in a browser"
+run = "pnpm run dev"
+
+[tasks.build]
+description = "Build the release executable without packaging"
+run = "pnpm run tauri build --no-bundle"
+
+[tasks.fmt]
+description = "Format Rust and frontend sources"
+run = ["cargo fmt --manifest-path src-tauri/Cargo.toml --all", "pnpm run format"]
+
+[tasks.check]
+description = "Type-check, lint, format-check and run Clippy"
+run = [
+  "pnpm run check",
+  "pnpm run lint",
+  "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check",
+  "cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked -- -D warnings",
+]
+
+[tasks.test]
+description = "Run Rust workspace tests"
+run = "cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked"
+
+[tasks.test-ui]
+description = "Run frontend unit tests"
+run = "pnpm exec vitest run"
+
+[tasks.bundle-windows]
+description = "Build and verify Windows NSIS/MSI packages with updater signatures"
+run = "pwsh -NoProfile -NonInteractive -File scripts/package-windows.ps1"
+
+[tasks.verify-package-windows]
+description = "Verify the existing Windows packages without rebuilding"
+run = "pwsh -NoProfile -NonInteractive -File scripts/package-windows.ps1 -VerifyOnly"
+
+[tasks.bundle-linux]
+description = "Build and verify Linux deb and AppImage packages with updater signatures"
+run = "sh scripts/package-linux.sh"
+
+[tasks.verify-package-linux]
+description = "Verify the existing Linux packages without rebuilding"
+run = "sh scripts/package-linux.sh --verify-only"
+
+[tasks.bundle-macos]
+description = "Build and verify macOS dmg and updater package"
+run = "sh scripts/package-macos.sh"
+
+[tasks.verify-package-macos]
+description = "Verify the existing macOS package without rebuilding"
+run = "sh scripts/package-macos.sh --verify-only"
+
+[tasks.clean]
+description = "Remove Rust build artifacts"
+run = "cargo clean --manifest-path src-tauri/Cargo.toml"

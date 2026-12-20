@@ -26,26 +26,26 @@ impl From<crate::entity::variable_group::Model> for VariableGroup {
 	}
 }
 
-impl Into<crate::entity::variable_group::ActiveModel> for VariableGroup {
-	fn into(self) -> crate::entity::variable_group::ActiveModel {
-		let id = if self.id.is_empty() {
-			ulid::Ulid::new().to_string()
+impl From<VariableGroup> for crate::entity::variable_group::ActiveModel {
+	fn from(value: VariableGroup) -> Self {
+		let id = if value.id.is_empty() {
+			ulid::Ulid::generate().to_string()
 		} else {
-			self.id
+			value.id
 		};
 		crate::entity::variable_group::ActiveModel {
 			id: sea_orm::ActiveValue::Set(id),
-			config_id: sea_orm::ActiveValue::Set(self.config_id),
-			name: sea_orm::ActiveValue::Set(self.name),
-			description: sea_orm::ActiveValue::Set(self.description),
-			sort: sea_orm::ActiveValue::Set(self.sort),
+			config_id: sea_orm::ActiveValue::Set(value.config_id),
+			name: sea_orm::ActiveValue::Set(value.name),
+			description: sea_orm::ActiveValue::Set(value.description),
+			sort: sea_orm::ActiveValue::Set(value.sort),
 		}
 	}
 }
 
 impl VariableGroup {
 	pub fn clean_ids(&mut self) {
-		self.id = ulid::Ulid::new().to_string();
+		self.id = ulid::Ulid::generate().to_string();
 		if let Some(variable) = &mut self.variables {
 			for variable in variable {
 				variable.clean_ids();

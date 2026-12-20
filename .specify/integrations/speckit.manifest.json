@@ -1,0 +1,27 @@
+{
+  "integration": "speckit",
+  "version": "1.5.0",
+  "installed_at": "2026-12-15T15:24:23.798085+08:00",
+  "files": {
+    ".specify/scripts/python/check_prerequisites.py": "353dc6b93c089fa30c215130bb321c893c2ed62838815d33683d70d7ce95185d",
+    ".specify/scripts/python/common.py": "76ba18e7c27968fb3b798c2c49cc044b945201063381ff502a0b51367c1920f7",
+    ".specify/scripts/python/create_new_feature.py": "7de1d15f04518d2f1210a3b9f5abb8964a70c712123e7a5ed0f42182c914852c",
+    ".specify/scripts/python/resolve_template.py": "cb23d6d99338f5fe16b707c0f4b79f59640e40d48912f594c0635fa21f3373e0",
+    ".specify/scripts/python/setup_plan.py": "82bbff5e29b41dc6fab81b0c0184209327243c67f06faf32320ee0f3745f315d",
+    ".specify/scripts/python/setup_tasks.py": "707a1418cd452d777a85c33bbeb925a901f0386bec51015da8f19bde23135f99",
+    ".specify/scripts/python/markdown_sections.py": "2349843f0ab75a0906dbd583d4a732b5e81b5dbae02ceafe1fa2f4cbc4472a90",
+    ".specify/scripts/powershell/check-prerequisites.ps1": "d4432dd885bd9862f8bae1d19d78f6ada4c1b7473141696001d8df9922453703",
+    ".specify/scripts/powershell/common.ps1": "08bfdef87e1584105944c5d3cea0271eb96e5f01f1ab1ecde095fa1ab088ee5d",
+    ".specify/scripts/powershell/create-new-feature.ps1": "03a260f3f742d46afb91004822a43767fcac90cccd18465c609edd6892d2130c",
+    ".specify/scripts/powershell/resolve-template.ps1": "020b6c28dd5a55568d890f411c313f43cbfbf7762f1b52e16f52f8f513d99bbf",
+    ".specify/scripts/powershell/setup-plan.ps1": "e936f137930bda35f501553749fd5ec8289a8540f57b1432fa2303a22e26e337",
+    ".specify/scripts/powershell/setup-tasks.ps1": "ef70a5425dfadb9e96889095365723558b7b85104ee86e2290c21ceca02ef8df",
+    ".specify/scripts/powershell/markdown_sections.py": "2349843f0ab75a0906dbd583d4a732b5e81b5dbae02ceafe1fa2f4cbc4472a90",
+    ".specify/templates/checklist-template.md": "0915ed5d49a922cbf5a23415b13a56adc47145eb489486d3877d48438d043dca",
+    ".specify/templates/constitution-template.md": "29fc1837b20f493d302203554923322a245123b4be9ed5734d9e1af96cd5ef0b",
+    ".specify/templates/plan-template.md": "eddcad4c5b6fcefb81a29b0495d060a87764ed89cc3d393f04aabcc40ad3e688",
+    ".specify/templates/spec-template.md": "cfc2f4605b4366d798d184956ca848a8301ad701d548e0c2c1a33ad7aeda7289",
+    ".specify/templates/tasks-template.md": "85d2141d85f50f124874a9579b4410f4e6c0049e36a478e972b451e43bec8fca",
+    ".specify/.gitignore": "5df18166f762bbcc0f7948d11f354f5281ec40a7c6bca9267911f729575dec33"
+  }
+}

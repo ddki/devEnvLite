@@ -1,43 +1,16 @@
-use crate::service::sea_orm::{Database, DatabaseConnection};
+use std::path::Path;
+
 use migration::{Migrator, MigratorTrait};
-use tauri::Runtime;
+use sea_orm::{Database, DatabaseConnection};
 
-pub async fn setup_database<R: Runtime>(
-	#[cfg(not(debug_assertions))] app_handle: &tauri::AppHandle<R>,
-) -> DatabaseConnection {
-	let db_url = get_database_url::<R>(
-		#[cfg(not(debug_assertions))]
-		app_handle,
-	);
-	let db_conn = Database::connect(&db_url)
-		.await
-		.expect(&format!("Error connecting to {}", &db_url));
-
-	Migrator::up(&db_conn, None)
-		.await
-		.expect("unable to run migrations");
-
-	return db_conn;
+pub fn database_url(data_dir: &str) -> String {
+	let db_path = Path::new(data_dir).join("db.sqlite");
+	let normalized = db_path.to_string_lossy().replace('\\', "/");
+	format!("sqlite://{normalized}?mode=rwc")
 }
 
-fn get_database_url<R: Runtime>(
-	#[cfg(not(debug_assertions))] app_handle: &tauri::AppHandle<R>,
-) -> String {
-	#[cfg(debug_assertions)]
-	{
-		dotenvy::dotenv().ok();
-		std::env::var("DATABASE_URL").unwrap()
-	}
-
-	#[cfg(not(debug_assertions))]
-	{
-		use crate::model::Settings;
-		use std::path::PathBuf;
-
-		let settings = Settings::load_from_store(app_handle).unwrap();
-		let data_dir = settings.get_data_dir();
-		let data_path = PathBuf::from(data_dir);
-		let db_path = data_path.join("db.sqlite");
-		format!("sqlite://{}?mode=rwc", db_path.to_string_lossy())
-	}
+pub async fn connect_database(url: &str) -> anyhow::Result<DatabaseConnection> {
+	let db_conn = Database::connect(url).await?;
+	Migrator::up(&db_conn, None).await?;
+	Ok(db_conn)
 }

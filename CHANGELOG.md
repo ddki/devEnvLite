@@ -1,5 +1,29 @@
 # 📄 更新日志
 
+## 0.2.0 (2026-12-20)
+
+### ✨ 新增功能 | A new feature
+
+* 引入 Spec Kit 工作流（`.specify/`、`.agents/skills/`、`specs/`、`AGENTS.md`）与 AI Coding 协作章程。
+* 使用 mise 统一管理工具链版本、常用命令、环境变量与国内镜像（`.cargo/config.toml`、`mise.toml`），并提供跨平台打包校验脚本。
+* GitHub Actions 跨平台构建与发布 Windows NSIS/MSI、Linux deb/AppImage、macOS dmg/`.app.tar.gz`，生成并发布自动更新清单 `latest.json`。
+* 自动更新流程升级：启动后台检查、手动检查、版本说明、下载进度、确认安装、失败重试与前往发布页。
+* Linux 支持用户环境变量（`environment.d`）与系统环境变量（`/etc/environment`）；macOS 明确提示不支持修改系统环境变量并提供平台能力禁用。
+* 新增 Rust 集成测试与前端 Vitest 测试，新增平台能力查询命令。
+
+### 🐛 修复缺陷 | A bug fix
+
+* 修复启动时数据库初始化竞态导致前端首次调用可能失败的问题。
+* 修复 Windows 删除环境变量误用删除子键、导入对话框文件名称校验错误、表单序号类型、界面整页刷新、每行预加载等问题。
+* 修复应用配置、导出、备份与恢复命令中的 panic/错误处理问题，完善名称与键值校验及事务级联删除。
+* 修复自动更新缺少 `tauri-plugin-process` 注册与重启权限的问题。
+
+### ⬆️ 依赖升级 | Dependencies
+
+* 前端升级到 Vue 3.5、Vite 8、Tailwind CSS 4、reka-ui 2、`@lucide/vue`、Biome 2、Vitest 5；TypeScript 使用与 vue-tsc 兼容的最新 6.0 版本。
+* 后端升级到 Tauri 2.13、SeaORM 2、reqwest 0.13（rustls）、ulid 3、winreg 0.56，并启用 Rust edition 2024。
+* 移除未使用的 radix-vue、release-it/commitizen、husky/lint-staged、mitt 与过时配置。
+
 ## [0.1.2](https://github.com/ddki/devEnvLite/compare/v0.1.1...v0.1.2) (2025-09-10)
 
 ### ✨ 新增功能 | A new feature

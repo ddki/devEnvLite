@@ -2,7 +2,7 @@ use log::{error, info};
 use sea_orm::DatabaseConnection;
 use tauri::Manager;
 
-use crate::db::setup_database;
+use crate::db::{connect_database, database_url};
 
 pub mod command;
 pub mod core;
@@ -17,14 +17,19 @@ pub struct AppState {
 	pub db_conn: DatabaseConnection,
 }
 
+fn setup_error(message: String) -> Box<dyn std::error::Error> {
+	Box::new(std::io::Error::other(message))
+}
+
 #[cfg(desktop)]
-#[tokio::main]
-pub async fn run() {
+pub fn run() {
 	app_init::setup_plugins(tauri::Builder::default())
 		.on_window_event(|window, event| {
 			if let tauri::WindowEvent::CloseRequested { api, .. } = event {
 				info!("窗口关闭...");
-				window.hide().unwrap();
+				if let Err(e) = window.hide() {
+					error!("隐藏窗口失败: {e:?}");
+				}
 				api.prevent_close();
 			}
 		})
@@ -42,19 +47,18 @@ pub async fn run() {
 			if let Err(e) = core::tray::init_tray(app) {
 				error!("初始化托盘失败: {:?}", e);
 			}
-			app_init::init_core_async(app.handle());
-			match model::Settings::load_from_store(app.handle()) {
-				Ok(settings) => {
-					info!("加载设置成功: {:?}", settings);
-				}
-				Err(e) => {
-					error!("加载设置失败: {:?}", e);
-				}
+			let settings = model::Settings::load_from_store(app.handle())
+				.map_err(|e| setup_error(format!("加载设置失败: {e}")))?;
+			let db_url = database_url(&settings.get_data_dir());
+			info!("数据库地址: {db_url}");
+			let db_conn = tauri::async_runtime::block_on(connect_database(&db_url))
+				.map_err(|e| setup_error(format!("初始化数据库失败: {e}")))?;
+			app.manage(AppState { db_conn });
+			if let Some(main) = app.get_webview_window("main")
+				&& let Ok(theme) = main.theme()
+			{
+				info!("主题: {}", theme);
 			}
-			let main = app.get_webview_window("main").unwrap();
-			let theme = main.theme().unwrap();
-			info!("主题: {}", theme);
-
 			info!("应用初始化完成");
 			Ok(())
 		})
@@ -64,32 +68,28 @@ pub async fn run() {
 }
 
 mod app_init {
-	use anyhow::Ok;
-
 	use super::*;
+	use tauri_plugin_notification::NotificationExt;
+
 	pub fn setup_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
 		let mut builder = builder
 			.plugin(tauri_plugin_notification::init())
-			.plugin(tauri_plugin_os::init())
 			.plugin(tauri_plugin_opener::init())
-			.plugin(tauri_plugin_fs::init())
 			.plugin(tauri_plugin_store::Builder::default().build())
 			.plugin(tauri_plugin_clipboard_manager::init())
-			.plugin(tauri_plugin_shell::init())
 			.plugin(tauri_plugin_dialog::init())
-			.plugin(tauri_plugin_opener::init())
+			.plugin(tauri_plugin_process::init())
 			.plugin(tauri_plugin_updater::Builder::new().build());
-		// 日志插件与devtools插件冲突，二选一
+		// 日志插件与 devtools 插件冲突，二选一
 		#[cfg(not(debug_assertions))]
 		{
+			use tauri_plugin_log::Target;
 			builder = builder.plugin(
 				tauri_plugin_log::Builder::default()
 					.targets([
-						tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
-						tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
-							file_name: None,
-						}),
-						tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Webview),
+						Target::new(tauri_plugin_log::TargetKind::Stdout),
+						Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: None }),
+						Target::new(tauri_plugin_log::TargetKind::Webview),
 					])
 					.level_for("tauri", log::LevelFilter::Error)
 					.level_for("hyper", log::LevelFilter::Off)
@@ -102,6 +102,8 @@ mod app_init {
 		}
 		#[cfg(debug_assertions)]
 		{
+			// 日志插件仅在发布构建启用，这里引用类型避免依赖被判定为未使用。
+			let _ = std::any::type_name::<tauri_plugin_log::TargetKind>();
 			builder = builder.plugin(tauri_plugin_devtools::init());
 		}
 		builder
@@ -112,16 +114,24 @@ mod app_init {
 		#[cfg(desktop)]
 		app.handle()
 			.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-				use tauri_plugin_notification::NotificationExt;
-
-				println!("{}, {args:?}, {cwd}", app.package_info().name);
-				app.get_webview_window("main").unwrap().show().unwrap();
-				app.notification()
+				info!(
+					"检测到第二个实例: {}, args={args:?}, cwd={cwd}",
+					app.package_info().name
+				);
+				if let Some(window) = app.get_webview_window("main") {
+					let _ = window.unminimize();
+					let _ = window.show();
+					let _ = window.set_focus();
+				}
+				if let Err(e) = app
+					.notification()
 					.builder()
-					.title("应用程序已经在运行了!")
+					.title("DevEnvLite 已经在运行")
 					.body("你可以在托盘图标中找到它。")
 					.show()
-					.unwrap();
+				{
+					error!("发送单实例通知失败: {e:?}");
+				}
 			}))?;
 		Ok(())
 	}
@@ -129,16 +139,10 @@ mod app_init {
 	/// 初始化自启动插件
 	pub fn setup_autostart(app: &tauri::App) -> anyhow::Result<()> {
 		#[cfg(target_os = "macos")]
-		let mut auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
+		let auto_start_plugin_builder = tauri_plugin_autostart::Builder::new()
+			.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
 		#[cfg(not(target_os = "macos"))]
 		let auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
-
-		#[cfg(target_os = "macos")]
-		{
-			auto_start_plugin_builder = auto_start_plugin_builder
-				.macos_launcher(MacosLauncher::LaunchAgent)
-				.app_name(app.config().identifier.clone());
-		}
 		app.handle().plugin(auto_start_plugin_builder.build())?;
 		Ok(())
 	}
@@ -155,9 +159,11 @@ mod app_init {
 	}
 
 	/// 生成命令处理函数
-	pub fn generate_handlers(
-	) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+	pub fn generate_handlers()
+	-> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
 		tauri::generate_handler![
+			// platform
+			command::platform::get_platform_capabilities,
 			// os_environment_variable
 			command::os_environment_variable::get_os_environment_variables,
 			command::os_environment_variable::get_os_environment_variable_keys,
@@ -197,22 +203,5 @@ mod app_init {
 			command::environment_variable::update_environment_variable,
 			command::environment_variable::delete_environment_variable,
 		]
-	}
-
-	/// 异步初始化核心组件
-	pub fn init_core_async(app_handle: &tauri::AppHandle) {
-		let async_app_handle = app_handle.clone();
-		tokio::spawn(async move {
-			// 在这里调用 command::settings::get_settings(app_handle.clone()) 并打印结果
-			let settings = command::settings::get_settings(async_app_handle.clone()).await;
-			info!("settings: {:?}", settings);
-			// 初始化数据库
-			let db_conn = setup_database::<tauri::Wry>(
-				#[cfg(not(debug_assertions))]
-				&async_app_handle,
-			)
-			.await;
-			async_app_handle.manage(AppState { db_conn });
-		});
 	}
 }

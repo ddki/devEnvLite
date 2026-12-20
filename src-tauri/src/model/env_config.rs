@@ -32,27 +32,27 @@ impl From<env_config::Model> for EnvConfig {
 	}
 }
 
-impl Into<env_config::ActiveModel> for EnvConfig {
-	fn into(self) -> env_config::ActiveModel {
-		let id = if self.id.is_empty() {
-			ulid::Ulid::new().to_string()
+impl From<EnvConfig> for env_config::ActiveModel {
+	fn from(value: EnvConfig) -> Self {
+		let id = if value.id.is_empty() {
+			ulid::Ulid::generate().to_string()
 		} else {
-			self.id
+			value.id
 		};
 		env_config::ActiveModel {
 			id: Set(id),
-			name: Set(self.name),
-			scope: Set(self.scope),
-			description: Set(self.description),
-			is_active: Set(self.is_active),
-			sort: Set(self.sort),
+			name: Set(value.name),
+			scope: Set(value.scope),
+			description: Set(value.description),
+			is_active: Set(value.is_active),
+			sort: Set(value.sort),
 		}
 	}
 }
 
 impl EnvConfig {
 	pub fn clean_ids(&mut self) {
-		self.id = ulid::Ulid::new().to_string();
+		self.id = ulid::Ulid::generate().to_string();
 		if let Some(groups) = &mut self.groups {
 			for group in groups {
 				group.clean_ids();

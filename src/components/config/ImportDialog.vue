@@ -3,55 +3,61 @@
 		<DialogTrigger as-child>
 			<Button variant="outline" @click="dialogOpen = true">
 				<Import />
-				{{ t('config.import-config.text') }}
+				{{ t("config.import-config.text") }}
 			</Button>
 		</DialogTrigger>
-		<DialogContent>
+		<DialogContent class="max-h-[90dvh] overflow-y-auto">
 			<DialogHeader>
-				<DialogTitle>{{ t('config.import-config.text') }}</DialogTitle>
+				<DialogTitle>{{ t("config.import-config.text") }}</DialogTitle>
 				<DialogDescription>
-					{{ t('config.import-config.description') }}
+					{{ t("config.import-config.description") }}
 				</DialogDescription>
-				<DialogClose />
 			</DialogHeader>
 			<Tabs default-value="system">
 				<TabsList class="grid w-full grid-cols-3">
 					<TabsTrigger value="system">
-						{{ t('config.import-config.types.env.text') }}
+						{{ t("config.import-config.types.env.text") }}
 					</TabsTrigger>
 					<TabsTrigger value="file">
-						{{ t('config.import-config.types.file.text') }}
+						{{ t("config.import-config.types.file.text") }}
 					</TabsTrigger>
 					<TabsTrigger value="url">
-						{{ t('config.import-config.types.url.text') }}
+						{{ t("config.import-config.types.url.text") }}
 					</TabsTrigger>
 				</TabsList>
 				<TabsContent value="system">
 					<Card>
 						<CardHeader class="items-center">
-							<CardTitle>{{ t('config.import-config.types.env.text') }}</CardTitle>
+							<CardTitle>{{ t("config.import-config.types.env.text") }}</CardTitle>
 							<CardDescription>
-								{{ t('config.import-config.types.env.description') }}
+								{{ t("config.import-config.types.env.description") }}
 							</CardDescription>
 						</CardHeader>
 						<CardContent class="space-y-2">
+							<p v-if="envImportDisabled" class="text-xs text-muted-foreground">
+								{{ capabilities?.note || t("common.unsupported-platform") }}
+							</p>
 							<div class="grid grid-cols-4 items-center gap-2">
-								<Label for="name" class="text-right">{{ t('config.import-config.types.env.scope') }}</Label>
-								<RadioGroup v-model="systemScope">
-									<div class="flex items-center space-x-2" v-for="item in scopesList" :key="item.value">
-										<RadioGroupItem :value="item.value" />
-										<Label for="r1">{{ item.label }}</Label>
+								<Label class="text-right">{{ t("config.import-config.types.env.scope") }}</Label>
+								<RadioGroup v-model="systemScope" class="col-span-3">
+									<div
+										v-for="item in scopesList"
+										:key="item.value"
+										class="flex items-center space-x-2"
+									>
+										<RadioGroupItem :id="`import-scope-${item.value}`" :value="item.value" />
+										<Label :for="`import-scope-${item.value}`">{{ item.label }}</Label>
 									</div>
 								</RadioGroup>
 							</div>
 							<div class="grid grid-cols-4 items-center gap-2">
-								<Label for="name" class="text-right">{{ t('config.import-config.types.env.name') }}</Label>
+								<Label class="text-right">{{ t("config.import-config.types.env.name") }}</Label>
 								<Input v-model="systemConfigName" class="col-span-3" />
 							</div>
 						</CardContent>
 						<CardFooter class="justify-center">
-							<Button @click="importFromSystem">
-								{{ t('config.import-config.text') }}
+							<Button :disabled="busy || envImportDisabled" @click="importFromSystem">
+								{{ t("config.import-config.text") }}
 							</Button>
 						</CardFooter>
 					</Card>
@@ -60,25 +66,29 @@
 				<TabsContent value="file">
 					<Card>
 						<CardHeader class="items-center">
-							<CardTitle>{{ t('config.import-config.types.file.text') }}</CardTitle>
+							<CardTitle>{{ t("config.import-config.types.file.text") }}</CardTitle>
 							<CardDescription>
-								{{ t('config.import-config.types.file.description') }}
+								{{ t("config.import-config.types.file.description") }}
 							</CardDescription>
 						</CardHeader>
 						<CardContent class="space-y-2">
 							<div class="grid grid-cols-4 items-center gap-2">
-								<Label for="name" class="text-right">{{ t('config.import-config.types.file.name') }}</Label>
+								<Label class="text-right">{{ t("config.import-config.types.file.name") }}</Label>
 								<Input v-model="fileConfigName" type="text" class="col-span-3" />
 							</div>
 							<div class="grid grid-cols-4 items-center gap-2">
-								<Label for="name" class="text-right">{{ t('config.import-config.types.file.file') }}</Label>
-								<LocalFileInput v-model="filePath" type="file" :placeholder="t('config.import-config.types.file.file')"
-									class="col-span-3" />
+								<Label class="text-right">{{ t("config.import-config.types.file.file") }}</Label>
+								<LocalFileInput
+									v-model="filePath"
+									type="file"
+									:placeholder="t('config.import-config.types.file.file')"
+									class="col-span-3"
+								/>
 							</div>
 						</CardContent>
 						<CardFooter class="justify-center">
-							<Button @click="importFromFile">
-								{{ t('config.import-config.text') }}
+							<Button :disabled="busy" @click="importFromFile">
+								{{ t("config.import-config.text") }}
 							</Button>
 						</CardFooter>
 					</Card>
@@ -87,36 +97,39 @@
 				<TabsContent value="url">
 					<Card>
 						<CardHeader class="items-center">
-							<CardTitle>{{ t('config.import-config.types.url.text') }}</CardTitle>
+							<CardTitle>{{ t("config.import-config.types.url.text") }}</CardTitle>
 							<CardDescription>
-								{{ t('config.import-config.types.url.description') }}
+								{{ t("config.import-config.types.url.description") }}
 							</CardDescription>
 						</CardHeader>
 						<CardContent class="space-y-2">
 							<div class="grid grid-cols-4 items-center gap-2">
-								<Label for="name" class="text-right">{{ t('config.import-config.types.url.name') }}</Label>
+								<Label class="text-right">{{ t("config.import-config.types.url.name") }}</Label>
 								<Input v-model="urlConfigName" type="text" class="col-span-3" />
 							</div>
 							<div class="grid grid-cols-4 items-center gap-2">
-								<Label for="name" class="text-right">{{ t('config.import-config.types.url.url') }}</Label>
+								<Label class="text-right">{{ t("config.import-config.types.url.url") }}</Label>
 								<Input v-model="url" type="url" class="col-span-3" />
 							</div>
 						</CardContent>
 						<CardFooter class="justify-center">
-							<Button @click="importFromUrl">
-								{{ t('config.import-config.text') }}
+							<Button :disabled="busy" @click="importFromUrl">
+								{{ t("config.import-config.text") }}
 							</Button>
 						</CardFooter>
 					</Card>
 				</TabsContent>
 			</Tabs>
-			<DialogFooter>
-			</DialogFooter>
 		</DialogContent>
 	</Dialog>
 </template>
 
 <script setup lang="ts">
+import { Import } from "@lucide/vue";
+import { invoke } from "@tauri-apps/api/core";
+import { computed, inject, type Ref, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { LocalFileInput } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import {
@@ -129,10 +142,8 @@ import {
 } from "@/components/ui/card";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 	DialogTrigger,
@@ -141,23 +152,23 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { usePlatformCapabilities } from "@/composables/usePlatformCapabilities";
 import { EnvironmentVariableScope, getEnvironmentVariableScopeList } from "@/constants";
+import { errorMessage } from "@/lib/tauri";
 import type { EnvConfig, Res, VariableGroup } from "@/types";
 import { DefaultValue } from "@/types/defaultValue";
 import { validateUrl } from "@/utils/ValidateUtil";
-import { invoke } from "@tauri-apps/api/core";
-import { Import } from "lucide-vue-next";
-import { type Ref, computed, inject, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { toast } from "vue-sonner";
 
 const { t } = useI18n();
 const scopesList = getEnvironmentVariableScopeList(t);
-
 const emit = defineEmits(["reload"]);
+const capabilities = usePlatformCapabilities();
+const envImportDisabled = computed(
+	() => capabilities.value !== null && !capabilities.value.supportsEnvRead,
+);
 
 const dialogOpen = ref(false);
-
+const busy = ref(false);
 const systemConfigName = ref("");
 const systemScope = ref(EnvironmentVariableScope.USER);
 const fileConfigName = ref("");
@@ -172,7 +183,7 @@ const checkConfigNameHasExists = inject<
 
 const currentSort = computed(() => {
 	return envConfigs?.value?.length
-		? Math.max(...envConfigs.value.map((item) => item.sort ?? 0)) + 1
+		? Math.max(...envConfigs.value.map((item) => Number(item.sort ?? 0))) + 1
 		: 1;
 });
 
@@ -184,15 +195,16 @@ const init = () => {
 	url.value = "";
 };
 
-// 设置环境变量组
 const setGroupsForEnvConfig = (config: EnvConfig, envs: Map<string, string>) => {
 	const group: VariableGroup = {
 		...DefaultValue.variableGroup(),
+		id: "",
 		configId: config.id,
 		name: `${t("common.default")}-${t("envGroup.text")}`,
 		sort: 1,
 		variables: Array.from(envs).map(([key, value], index) => ({
 			...DefaultValue.environmentVariable(),
+			id: "",
 			key,
 			value,
 			sort: index + 1,
@@ -201,140 +213,115 @@ const setGroupsForEnvConfig = (config: EnvConfig, envs: Map<string, string>) => 
 	config.groups = [...(config.groups || []), group];
 };
 
-// 创建/导入环境变量配置
 const createEnvConfig = async (title: string, config: EnvConfig) => {
-	await invoke<Res<string>>("create_env_config_transaction", {
-		config: config,
-	})
-		.then((creteRes) => {
-			if (creteRes.code === "200") {
-				emit("reload");
-				toast.success(title, {
-					description: t("message.success"),
-				});
-			} else {
-				toast.error(title, {
-					description: `${t("message.failure")} : ${creteRes.message}`,
-				});
-			}
-		})
-		.catch((err) => {
-			toast.error(title, {
-				description: `${t("message.error")} : ${err.message}`,
-			});
-		});
+	const res = await invoke<Res<string>>("create_env_config_transaction", { config });
+	if (res.code !== "200") {
+		throw new Error(res.message || t("message.failure"));
+	}
+	emit("reload");
+	toast.success(title, { description: t("message.success") });
+	dialogOpen.value = false;
 };
 
-// 按钮功能：从系统环境变量导入
+const validateName = async (
+	name: string,
+	title: string,
+	emptyMessage: string,
+): Promise<boolean> => {
+	if (!name.trim()) {
+		toast.warning(title, { description: emptyMessage });
+		return false;
+	}
+	if (checkConfigNameHasExists) {
+		const exists = await checkConfigNameHasExists(name.trim(), undefined, title);
+		if (exists) {
+			return false;
+		}
+	}
+	return true;
+};
+
 const importFromSystem = async () => {
-	console.log("importFromSystem, systemConfigName: ", systemConfigName);
 	const title = `${t("operate.import")}${t("config.import-config.types.env.text")}`;
-	if (!systemScope.value || systemScope.value.length < 0) {
-		toast.warning(title, {
-			description: t("env.error.checkScope"),
-		});
+	if (!systemScope.value) {
+		toast.warning(title, { description: t("env.error.checkScope") });
 		return;
 	}
-	if (!systemConfigName.value || systemConfigName.value.length < 0) {
-		toast.warning(title, {
-			description: t("config.error.nameNotEmpty"),
-		});
+	if (!(await validateName(systemConfigName.value, title, t("config.error.nameNotEmpty")))) {
 		return;
 	}
-	const checkConfigNameResult =
-		checkConfigNameHasExists &&
-		(await checkConfigNameHasExists(systemConfigName.value, undefined, title));
-	if (checkConfigNameResult) {
-		return;
-	}
-	await invoke<Res<Record<string, string>>>("get_os_environment_variables", {
-		scope: systemScope.value,
-	})
-		.then(async (res) => {
-			if (res.code === "200") {
-				const resMap = new Map<string, string>(Object.entries(res.data));
-				const scopeLabel = scopesList.find((item) => item.value === systemScope.value)?.label;
-				const config: EnvConfig = {
-					...DefaultValue.envConfig(),
-					scope: systemScope.value as EnvironmentVariableScope,
-					name: systemConfigName.value,
-					description: `${t("config.import-config.text")}-${t("config.import-config.types.env.text")}(${scopeLabel})`,
-					isActive: false,
-					sort: currentSort.value,
-				};
-				// 设置变量组
-				setGroupsForEnvConfig(config, resMap);
-				const title = `${t("config.import-config.text")}-${t("config.import-config.types.env.text")}`;
-				await createEnvConfig(title, config);
-			} else {
-				toast.error(t("config.import-config.types.env.text"), {
-					description: `${t("message.error")} : ${res.message}`,
-				});
-			}
-		})
-		.catch((err) => {
-			toast.error(t("config.import-config.types.env.text"), {
-				description: `${t("message.error")} : ${err.message}`,
-			});
+	busy.value = true;
+	try {
+		const res = await invoke<Res<Record<string, string>>>("get_os_environment_variables", {
+			scope: systemScope.value,
 		});
+		if (res.code !== "200" || !res.data) {
+			throw new Error(res.message || t("message.error"));
+		}
+		const scopeLabel = scopesList.find((item) => item.value === systemScope.value)?.label;
+		const config: EnvConfig = {
+			...DefaultValue.envConfig(),
+			id: "",
+			scope: systemScope.value as EnvironmentVariableScope,
+			name: systemConfigName.value.trim(),
+			description: `${t("config.import-config.text")}-${t("config.import-config.types.env.text")}(${scopeLabel})`,
+			isActive: false,
+			sort: currentSort.value,
+		};
+		setGroupsForEnvConfig(config, new Map(Object.entries(res.data)));
+		await createEnvConfig(title, config);
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	} finally {
+		busy.value = false;
+	}
 };
 
-// 按钮功能：从文件导入
 const importFromFile = async () => {
 	const title = `${t("config.import-config.text")}-${t("config.import-config.types.file.text")}`;
-	if (!fileConfigName.value || fileConfigName.value.length < 0) {
+	if (!fileConfigName.value.trim()) {
 		toast.warning(title, {
 			description: `${t("config.import-config.types.file.name")}${t("message.not-empty")}`,
 		});
 		return;
 	}
-	if (!filePath.value || filePath.value.length < 0) {
+	if (!filePath.value.trim()) {
 		toast.warning(title, {
 			description: `${t("config.import-config.types.file.file")}${t("message.not-empty")}`,
 		});
 		return;
 	}
-	const checkConfigNameResult =
-		checkConfigNameHasExists &&
-		(await checkConfigNameHasExists(systemConfigName.value, undefined, title));
-	if (checkConfigNameResult) {
+	if (!(await validateName(fileConfigName.value, title, t("config.error.nameNotEmpty")))) {
 		return;
 	}
-	await invoke<Res<void>>("import_env_config_from_file", {
-		configName: fileConfigName.value,
-		filePath: filePath.value,
-	})
-		.then((res) => {
-			if (res.code === "200") {
-				emit("reload");
-				toast.success(title, {
-					description: t("message.success"),
-				});
-			} else {
-				toast.error(title, {
-					description: `${t("message.failure")} : ${res.message}`,
-				});
-				return;
-			}
-		})
-		.catch((err) => {
-			toast.error(title, {
-				description: `${t("message.error")} : ${err.message}`,
-			});
-			return;
+	busy.value = true;
+	try {
+		const res = await invoke<Res<void>>("import_env_config_from_file", {
+			configName: fileConfigName.value.trim(),
+			filePath: filePath.value.trim(),
 		});
+		if (res.code !== "200") {
+			throw new Error(res.message || t("message.failure"));
+		}
+		emit("reload");
+		toast.success(title, { description: t("message.success") });
+		dialogOpen.value = false;
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	} finally {
+		busy.value = false;
+	}
 };
 
-// 按钮功能：从URL导入
 const importFromUrl = async () => {
 	const title = `${t("config.import-config.text")}-${t("config.import-config.types.url.text")}`;
-	if (!urlConfigName.value || urlConfigName.value.length < 0) {
+	if (!urlConfigName.value.trim()) {
 		toast.warning(title, {
 			description: `${t("config.import-config.types.url.name")}${t("message.not-empty")}`,
 		});
 		return;
 	}
-	if (!url.value || url.value.length < 0) {
+	if (!url.value.trim()) {
 		toast.warning(title, {
 			description: `${t("config.import-config.types.url.url")}${t("message.not-empty")}`,
 		});
@@ -346,37 +333,26 @@ const importFromUrl = async () => {
 		});
 		return;
 	}
-
-	const checkConfigNameResult =
-		checkConfigNameHasExists &&
-		(await checkConfigNameHasExists(urlConfigName.value, undefined, title));
-	if (checkConfigNameResult) {
+	if (!(await validateName(urlConfigName.value, title, t("config.error.nameNotEmpty")))) {
 		return;
 	}
-
-	await invoke<Res<void>>("import_env_config_from_url", {
-		configName: urlConfigName.value,
-		url: url.value,
-	})
-		.then((res) => {
-			if (res.code === "200") {
-				emit("reload");
-				toast.success(title, {
-					description: t("message.success"),
-				});
-			} else {
-				toast.error(title, {
-					description: `${t("message.failure")} : ${res.message}`,
-				});
-				return;
-			}
-		})
-		.catch((err) => {
-			toast.error(title, {
-				description: `${t("message.error")} : ${err.message}`,
-			});
-			return;
+	busy.value = true;
+	try {
+		const res = await invoke<Res<void>>("import_env_config_from_url", {
+			configName: urlConfigName.value.trim(),
+			url: url.value.trim(),
 		});
+		if (res.code !== "200") {
+			throw new Error(res.message || t("message.failure"));
+		}
+		emit("reload");
+		toast.success(title, { description: t("message.success") });
+		dialogOpen.value = false;
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	} finally {
+		busy.value = false;
+	}
 };
 
 watch(dialogOpen, (newValue) => {
@@ -385,4 +361,3 @@ watch(dialogOpen, (newValue) => {
 	}
 });
 </script>
-

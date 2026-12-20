@@ -1,56 +1,47 @@
 [package]
 name = "devenvlite"
-version = "0.1.2"
-description = "一个环境变量管理和配置工具。 A lightweight tool for managing and configuring environment variables. "
+version = "0.2.0"
+description = "一个环境变量管理和配置工具。 A lightweight tool for managing and configuring environment variables."
 authors = ["ddki"]
-edition = "2021"
+license = "GPL-3.0"
+edition = "2024"
+publish = false
 
 [lib]
 name = "app_lib"
 path = "src/lib.rs"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [build-dependencies]
-tauri-build = { version = "2.3.0", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.6.2", features = [
-  "devtools",
-  "config-json5",
-  "tray-icon",
-] }
-tauri-plugin-shell = "2.3.0"
-tauri-plugin-dialog = "2.3.0"
-tauri-plugin-updater = "2.9.0"
-tauri-plugin-single-instance = "2.3.0"
-tauri-plugin-store = "2.3.0"
-tauri-plugin-log = "2.6.0"
-tauri-plugin-fs = "2.4.0"
-tauri-plugin-clipboard-manager = "2.3.0"
-tauri-plugin-opener = "2"
-tauri-plugin-os = "2.3.0"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-log = "^0.4"
-thiserror = "2.0.12"
-anyhow = "1.0.98"
-lombok = "0.4.0"
-ulid = "1.2.1"
-dotenvy = "0.15.7"
+tauri = { version = "2.13.1", features = ["devtools", "config-json5", "tray-icon"] }
+tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-log = "2.10.2"
+tauri-plugin-notification = { version = "2.8.1", features = ["windows7-compat"] }
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-store = "2.5.1"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-devtools = "2.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+log = "0.4.35"
+thiserror = "2.0.21"
+anyhow = "1.0.105"
+ulid = "3.0.0"
 migration = { version = "0.1.0", path = "migration" }
-tokio = { version = "1.20.0", features = ["rt-multi-thread", "macros"] }
-tauri-plugin-notification = { version = "2", features = ["windows7-compat"] }
-tauri-plugin-devtools = "2.0.0"
-futures = "0.3.31"
-chrono = "0.4.41"
-dirs = "6.0.0"
-reqwest = { version = "0.12.23", features = ["json"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros"] }
+futures = "0.3.34"
+chrono = "0.4.46"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 
 [dependencies.sea-orm]
-version = "1.1.13"
-features = ["debug-print", "runtime-tokio-native-tls", "sqlx-sqlite"]
+version = "2.0.4"
+features = ["debug-print", "runtime-tokio-rustls", "sqlx-sqlite"]
 
 [workspace]
 members = [".", "migration"]
@@ -60,24 +51,22 @@ members = [".", "migration"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [dev-dependencies]
-cargo-edit = "0.13.6"
-rustfmt = "0.10.0"
-tokio = { version = "1.20.0", features = ["macros", "rt"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["macros", "rt"] }
 
 [target.'cfg(windows)'.dependencies]
-winreg = { version = "0.55.0", features = ["transactions"] }
+winreg = { version = "0.56.0", features = ["transactions"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-autostart = "2.5.0"
-tauri-plugin-single-instance = "2.3.0"
-tauri-plugin-window-state = "2.3.0"
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-window-state = "2.5.1"
 
 [profile.dev]
-incremental = true # 以较小的步骤编译您的二进制文件。
+incremental = true
 
 [profile.release]
-codegen-units = 1 # 允许 LLVM 执行更好的优化。
-lto = true        # 启用链接时优化。
-opt-level = "s"   # 优先考虑小的二进制文件大小。如果您更喜欢速度，请使用 `3`。
-panic = "abort"   # 通过禁用 panic 处理程序来提高性能。
-strip = true      # 确保移除调试符号。
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

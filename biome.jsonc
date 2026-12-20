@@ -1,10 +1,21 @@
 {
-	"$schema": "https://biomejs.dev/schemas/1.6.1/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
 	"files": {
-		"ignore": ["pnpm-lock.yaml", "./src-tauri/gen/*"]
+		"includes": [
+			"src/**",
+			"tests/**",
+			"*.json",
+			"*.jsonc",
+			"*.ts",
+			"*.html",
+			"!pnpm-lock.yaml",
+			"!src-tauri"
+		]
 	},
-	"organizeImports": {
-		"enabled": true
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
 	},
 	"formatter": {
 		"enabled": true,
@@ -16,7 +27,24 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true
+			"preset": "recommended",
+			"correctness": {
+				"noUnusedImports": "off",
+				"noUnusedVariables": "off"
+			},
+			"style": {
+				"useVueMultiWordComponentNames": "off"
+			},
+			"suspicious": {
+				"noConfusingVoidType": "off"
+			}
+		}
+	},
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
 		}
 	}
 }

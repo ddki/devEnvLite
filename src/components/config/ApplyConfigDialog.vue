@@ -1,25 +1,29 @@
 <template>
 	<Dialog v-model:open="open">
 		<DialogTrigger as-child>
-			<Button @click="open = true" variant="outline">
+			<Button
+				:disabled="disabled"
+				:title="disabled ? t('common.unsupported-platform') : undefined"
+				variant="outline"
+				@click="open = true"
+			>
 				<CircleCheckBig />
-				{{ t('config.apply.text') }}
+				{{ t("config.apply.text") }}
 			</Button>
 		</DialogTrigger>
 		<DialogContent>
 			<DialogHeader>
-				<DialogTitle>{{ t('config.apply.text') }}</DialogTitle>
+				<DialogTitle>{{ t("config.apply.text") }}</DialogTitle>
 				<DialogDescription>
-					{{ t('config.apply.description') }}
+					{{ t("config.apply.description") }}
 				</DialogDescription>
-				<DialogClose />
 			</DialogHeader>
-			<div class="text-destructive-foreground font-black">
-				{{ t('config.apply.warning') }}
+			<div class="text-destructive font-semibold">
+				{{ t("config.apply.warning") }}
 			</div>
 			<DialogFooter>
-				<Button @click="onApply">
-					{{ t('config.apply.text') }}
+				<Button :disabled="applying" @click="onApply">
+					{{ t("config.apply.text") }}
 				</Button>
 			</DialogFooter>
 		</DialogContent>
@@ -27,10 +31,14 @@
 </template>
 
 <script setup lang="ts">
+import { CircleCheckBig } from "@lucide/vue";
+import { invoke } from "@tauri-apps/api/core";
+import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
@@ -38,41 +46,31 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
+import { usePlatformCapabilities } from "@/composables/usePlatformCapabilities";
+import { errorMessage } from "@/lib/tauri";
 import type { Res } from "@/types";
-import { invoke } from "@tauri-apps/api/core";
-import { CircleCheckBig } from "lucide-vue-next";
-import { ref } from "vue";
-import { useI18n } from "vue-i18n";
-import { toast } from "vue-sonner";
 
 const { t } = useI18n();
-
+const capabilities = usePlatformCapabilities();
+const disabled = computed(() => capabilities.value !== null && !capabilities.value.supportsApply);
 const open = ref(false);
+const applying = ref(false);
 
 const onApply = async () => {
 	const title = t("config.apply.text");
-	await invoke<Res<void>>("apply_env_config")
-		.then((res) => {
-			if (res.code === "200") {
-				toast.success(title, {
-					description: t("message.success"),
-				});
-				console.log("Apply res = ", res);
-			} else {
-				toast.error(title, {
-					description: `${t("message.error")} : ${res.message}`,
-				});
-			}
-		})
-		.catch((err) => {
-			toast.error(title, {
-				description: `${t("message.error")} : ${err.message}`,
-			});
-		})
-		.finally(() => {
+	applying.value = true;
+	try {
+		const res = await invoke<Res<void>>("apply_env_config");
+		if (res.code === "200") {
+			toast.success(title, { description: t("message.success") });
 			open.value = false;
-		});
+		} else {
+			toast.error(title, { description: res.message || t("message.error") });
+		}
+	} catch (err) {
+		toast.error(title, { description: errorMessage(err) });
+	} finally {
+		applying.value = false;
+	}
 };
 </script>
-
-

@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@intlify/bundle-utils@11.2.10'
+  - '@intlify/unplugin-vue-i18n@11.2.10'
+verifyDepsBeforeRun: false

@@ -1,20 +1,89 @@
-use std::fs::File;
-use std::io::BufReader;
-use std::io::Write;
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
 
 use super::*;
-use crate::environment_vars::get_environment_vars_manager;
-use crate::environment_vars::EnvironmentVars;
-use crate::environment_vars::EnvironmentVarsType;
-use crate::model::EnvConfig;
-use crate::service::MutationsService;
-use crate::service::QueriesService;
-use crate::service::TransactionService;
 use crate::AppState;
+use crate::environment_vars::{
+	EnvironmentVars, EnvironmentVarsType, get_environment_vars_manager, platform_capabilities,
+};
+use crate::model::{EnvConfig, Settings};
+use crate::service::{MutationsService, QueriesService, TransactionService};
 use tauri::State;
-use tauri_plugin_fs::FsExt;
-use tauri_plugin_fs::OpenOptions;
 use tauri_plugin_opener::OpenerExt;
+
+const MAX_IMPORT_BYTES: usize = 5 * 1024 * 1024;
+
+fn sanitize_file_name(name: &str) -> String {
+	let cleaned: String = name
+		.chars()
+		.map(|c| {
+			if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+				'_'
+			} else {
+				c
+			}
+		})
+		.collect();
+	let trimmed = cleaned.trim().trim_matches('.').to_string();
+	if trimmed.is_empty() {
+		String::from("config")
+	} else {
+		trimmed
+	}
+}
+
+fn validate_scope(scope: &str) -> Result<(), Fail> {
+	EnvironmentVarsType::from_str(scope)
+		.map(|_| ())
+		.map_err(|_| Fail::with_message(String::from("环境变量作用域有误，应为 user 或 system")))
+}
+
+fn validate_config(config: &EnvConfig) -> Result<(), Fail> {
+	validate_scope(&config.scope)?;
+	for group in config.groups.iter().flatten() {
+		validate_name("分组名称", &group.name)?;
+		for variable in group.variables.iter().flatten() {
+			validate_env_key(&variable.key)?;
+		}
+	}
+	Ok(())
+}
+
+async fn check_name_available(
+	db: &sea_orm::DatabaseConnection,
+	name: &str,
+	exclude_id: Option<String>,
+) -> Result<(), Fail> {
+	let exists = QueriesService::list_env_configs_by_name(db, exclude_id, name.to_string())
+		.await
+		.map_err(|e| Fail::with_message(format!("检查配置名称失败: {e}")))?;
+	if !exists.is_empty() {
+		return Err(Fail::with_message(format!("配置名称 {name} 已存在")));
+	}
+	Ok(())
+}
+
+fn apply_config_variables(config: &EnvConfig) -> Result<(), Fail> {
+	let var_type = EnvironmentVarsType::from_str(&config.scope)
+		.map_err(|_| Fail::with_message(format!("配置 {} 的环境变量作用域有误", config.name)))?;
+	let manager = get_environment_vars_manager(&var_type);
+	let mut failures = Vec::new();
+	for variable in config.flatten_variables() {
+		if let Err(e) = manager.inner().set(&variable.key, &variable.value) {
+			failures.push(format!("{}: {}", variable.key, e));
+		}
+	}
+	if failures.is_empty() {
+		Ok(())
+	} else {
+		Err(Fail::with_message(format!(
+			"应用配置 {} 失败: {}",
+			config.name,
+			failures.join("; ")
+		)))
+	}
+}
 
 #[tauri::command]
 pub async fn list_env_configs(state: State<'_, AppState>) -> SResult<Vec<EnvConfig>> {
@@ -22,9 +91,9 @@ pub async fn list_env_configs(state: State<'_, AppState>) -> SResult<Vec<EnvConf
 	match QueriesService::list_env_configs(&db_conn).await {
 		Ok(models) => {
 			let configs: Vec<EnvConfig> = models.into_iter().map(EnvConfig::from).collect();
-			Ok(Success::success(configs))
+			Ok(Success::ok(configs))
 		}
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
@@ -32,12 +101,12 @@ pub async fn list_env_configs(state: State<'_, AppState>) -> SResult<Vec<EnvConf
 pub async fn get_env_config(id: String, state: State<'_, AppState>) -> SResult<EnvConfig> {
 	let db_conn = state.db_conn.clone();
 	match QueriesService::get_env_config(&db_conn, id).await {
-		Ok(model) => Ok(Success::success(EnvConfig::from(model.unwrap()))),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(Some(model)) => Ok(Success::ok(EnvConfig::from(model))),
+		Ok(None) => Err(Fail::new("404", String::from("没有找到配置"))),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
-// 尚未使用
 #[tauri::command]
 pub async fn get_env_config_with_groups(
 	id: String,
@@ -45,50 +114,63 @@ pub async fn get_env_config_with_groups(
 ) -> SResult<EnvConfig> {
 	let db_conn = state.db_conn.clone();
 	match QueriesService::get_env_config_with_groups(&db_conn, id).await {
-		Ok(Some(config)) => Ok(Success::success(config)),
-		Ok(None) => Err(Fail::fail("404", String::from("没有找到配置"))),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(Some(config)) => Ok(Success::ok(config)),
+		Ok(None) => Err(Fail::new("404", String::from("没有找到配置"))),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
 #[tauri::command]
 pub async fn create_env_config(config: EnvConfig, state: State<'_, AppState>) -> SResult<String> {
 	let mut config = config;
-	config.id = String::default();
+	config.name = validate_name("配置名称", &config.name)?;
+	validate_scope(&config.scope)?;
 	let db_conn = state.db_conn.clone();
+	check_name_available(&db_conn, &config.name, None).await?;
+	config.id = String::default();
 	match MutationsService::create_env_config(&db_conn, EnvConfig::into(config)).await {
-		Ok(result) => Ok(Success::success(result)),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(result) => Ok(Success::ok(result)),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
 #[tauri::command]
 pub async fn update_env_config(config: EnvConfig, state: State<'_, AppState>) -> SResult<()> {
+	let mut config = config;
+	if config.id.trim().is_empty() {
+		return Err(Fail::with_message(String::from("缺失配置唯一标识")));
+	}
+	config.name = validate_name("配置名称", &config.name)?;
+	validate_scope(&config.scope)?;
 	let db_conn = state.db_conn.clone();
+	check_name_available(&db_conn, &config.name, Some(config.id.clone())).await?;
 	match MutationsService::update_env_config(&db_conn, EnvConfig::into(config)).await {
-		Ok(_) => Ok(Success::success(())),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(_) => Ok(Success::ok(())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
 #[tauri::command]
 pub async fn delete_env_config(id: String, state: State<'_, AppState>) -> SResult<()> {
 	let db_conn = state.db_conn.clone();
-	match MutationsService::delete_env_config(&db_conn, id).await {
-		Ok(_) => Ok(Success::success(())),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+	match TransactionService::delete_env_config(&db_conn, id).await {
+		Ok(_) => Ok(Success::ok(())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
 #[tauri::command]
 pub async fn create_env_config_transaction(
-	config: EnvConfig,
+	mut config: EnvConfig,
 	state: State<'_, AppState>,
 ) -> SResult<String> {
+	config.name = validate_name("配置名称", &config.name)?;
+	validate_config(&config)?;
 	let db_conn = state.db_conn.clone();
+	check_name_available(&db_conn, &config.name, None).await?;
 	match TransactionService::create_env_config(&db_conn, EnvConfig::into(config)).await {
-		Ok(result) => Ok(Success::success(result)),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(result) => Ok(Success::ok(result)),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
@@ -96,8 +178,8 @@ pub async fn create_env_config_transaction(
 pub async fn delete_env_config_transaction(id: String, state: State<'_, AppState>) -> SResult<()> {
 	let db_conn = state.db_conn.clone();
 	match TransactionService::delete_env_config(&db_conn, id).await {
-		Ok(_) => Ok(Success::success(())),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(_) => Ok(Success::ok(())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
@@ -113,33 +195,25 @@ pub async fn check_variable_key_exists_in_config(
 		.await
 		.map_err(|e| {
 			log::error!("检查变量名是否存在在配置中失败: {:?}", e);
-			return Fail::fail_with_message(String::from("未获取到分组信息"));
-		})?;
-	if group.is_none() {
-		return Err(Fail::fail("404", String::from("没有找到分组")));
-	}
-	let group = group.unwrap();
+			Fail::with_message(String::from("未获取到分组信息"))
+		})?
+		.ok_or_else(|| Fail::new("404", String::from("没有找到分组")))?;
 	match QueriesService::get_env_config_with_groups(&db_conn, group.config_id).await {
 		Ok(Some(config)) => {
-			let key_exist = config
+			let key_exists = config
 				.groups
 				.iter()
-				.flat_map(|groups| groups.iter())
-				.flat_map(|group| group.variables.iter())
-				.flat_map(|vars| vars.iter())
+				.flatten()
+				.flat_map(|group| group.variables.iter().flatten())
 				.filter(|var| match &exclude_variable_id {
 					Some(id) => var.id != *id,
 					None => true,
 				})
-				.map(|var| var.key.clone())
-				.collect::<Vec<String>>()
-				.iter()
-				.any(|db_key| key == *db_key);
-
-			Ok(Success::success(key_exist))
+				.any(|var| var.key == key.trim());
+			Ok(Success::ok(key_exists))
 		}
-		Ok(None) => Err(Fail::fail("404", String::from("没有找到配置"))),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(None) => Err(Fail::new("404", String::from("没有找到配置"))),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
@@ -150,16 +224,17 @@ pub async fn check_config_name_exists(
 	state: State<'_, AppState>,
 ) -> SResult<bool> {
 	let db_conn = state.db_conn.clone();
-	let config = QueriesService::list_env_configs_by_name(&db_conn, exclude_config_id, config_name)
-		.await
-		.map_err(|e| {
-			log::error!("检查配置名是否存在失败: {:?}", e);
-			return Fail::fail_with_message(String::from("未获取到配置信息"));
-		})?;
-	if config.is_empty() {
-		return Ok(Success::success(false));
-	}
-	Ok(Success::success(true))
+	let config = QueriesService::list_env_configs_by_name(
+		&db_conn,
+		exclude_config_id,
+		config_name.trim().to_string(),
+	)
+	.await
+	.map_err(|e| {
+		log::error!("检查配置名是否存在失败: {:?}", e);
+		Fail::with_message(String::from("未获取到配置信息"))
+	})?;
+	Ok(Success::ok(!config.is_empty()))
 }
 
 #[tauri::command]
@@ -168,66 +243,30 @@ pub async fn export_env_config<R: tauri::Runtime>(
 	state: State<'_, AppState>,
 	app: tauri::AppHandle<R>,
 ) -> SResult<()> {
-	match self::get_env_config_with_groups(id, state).await {
-		Ok(config) => match config.code {
-			Some(code) => {
-				if code == "200" {
-					// 转换为json字符串
-					let config_data = config.data.unwrap();
-					let config_json_str = serde_json::to_string(&config_data).unwrap();
-					// 存储为文件
-					let settings = crate::model::Settings::load_from_store(&app).map_err(|e| {
-						log::error!("导出配置失败: 获取应用配置失败 {:?}", e);
-						return Fail::fail_with_message(String::from("获取应用配置失败"));
-					})?;
-					let date = chrono::Local::now().format("%Y%m%d%H%M%S%f");
-					let config_file_name =
-						format!("导出-{}-{}-{}.json", config_data.name, config_data.id, date);
-					let config_file_path =
-						std::path::Path::new(&settings.get_data_dir()).join(config_file_name);
+	let db_conn = state.db_conn.clone();
+	let config = QueriesService::get_env_config_with_groups(&db_conn, id)
+		.await
+		.map_err(|e| Fail::with_message(e.to_string()))?
+		.ok_or_else(|| Fail::new("404", String::from("没有找到配置")))?;
+	let config_json_str = serde_json::to_string_pretty(&config)
+		.map_err(|e| Fail::with_message(format!("序列化配置失败: {e}")))?;
+	let settings = Settings::load_from_store(&app)
+		.map_err(|e| Fail::with_message(format!("获取应用配置失败: {e}")))?;
+	let data_dir_string = settings.get_data_dir();
+	let data_dir = Path::new(&data_dir_string);
+	fs::create_dir_all(data_dir)
+		.map_err(|e| Fail::with_message(format!("创建导出目录失败: {e}")))?;
+	let date = chrono::Local::now().format("%Y%m%d%H%M%S%f");
+	let safe_name = sanitize_file_name(&config.name);
+	let config_file_path = data_dir.join(format!("导出-{safe_name}-{}-{date}.json", config.id));
+	fs::write(&config_file_path, config_json_str.as_bytes())
+		.map_err(|e| Fail::with_message(format!("写入导出文件失败: {e}")))?;
 
-					let opts = OpenOptions::new()
-						.write(true)
-						.create(true)
-						.truncate(true)
-						.to_owned();
-					app.clone()
-						.fs()
-						.open(config_file_path.clone(), opts)
-						.map_err(|e| {
-							log::error!("导出配置失败: 打开文件失败 {:?}", e);
-							return Fail::fail_with_message(String::from("打开文件失败"));
-						})
-						.and_then(|mut file| {
-							file.write_all(config_json_str.as_bytes()).map_err(|e| {
-								log::error!("导出配置失败: 写入文件失败 {:?}", e);
-								return Fail::fail_with_message(String::from("写入文件失败"));
-							})
-						})
-						.map_err(|e| {
-							log::error!("导出配置失败: 写入文件失败 {:?}", e);
-							return Fail::fail_with_message(String::from("写入文件失败"));
-						})?;
-					// 打开文件
-					let opener = app.opener();
-					opener
-						.reveal_item_in_dir(&config_file_path.clone().to_string_lossy().to_string())
-						.inspect_err(|e| {
-							log::error!("导出配置失败: {}", e);
-						})
-						.map_err(|e| Fail::fail_with_message(e.to_string()))?;
-					return Ok(Success::success(()));
-				}
-			}
-			None => {
-				return Err(Fail::fail("404", String::from("没有找到配置")));
-			}
-		},
-		Err(e) => {
-			return Err(Fail::fail_with_message(e.message.unwrap_or_default()));
-		}
+	let config_path_string = config_file_path.to_string_lossy().to_string();
+	if let Err(e) = app.opener().reveal_item_in_dir(&config_path_string) {
+		log::warn!("导出成功但打开目录失败: {e}");
 	}
-	Ok(Success::success(()))
+	Ok(Success::ok(()))
 }
 
 #[tauri::command]
@@ -236,35 +275,26 @@ pub async fn import_env_config_from_file(
 	config_name: String,
 	state: State<'_, AppState>,
 ) -> SResult<()> {
-	let config_file = File::open(file_path).map_err(|e| {
-		log::error!("导入配置失败: 打开文件失败 {:?}", e);
-		return Fail::fail_with_message(String::from("打开文件失败"));
-	})?;
-	let reader = BufReader::new(config_file);
-	let mut config: EnvConfig = serde_json::from_reader(reader).map_err(|e| {
-		log::error!("导入配置失败: 文件格式有误 {:?}", e);
-		return Fail::fail_with_message(String::from("文件格式有误"));
-	})?;
-	config.clean_ids();
-	config.name = config_name.clone();
-	// 检查配置是否存在
-	let db_conn = state.db_conn.clone();
-	let config_exists =
-		QueriesService::list_env_configs_by_name(&db_conn, None, config_name.clone())
-			.await
-			.map_err(|e| {
-				log::error!("导入配置失败: 检查配置名是否存在失败 {:?}", e);
-				return Fail::fail_with_message(String::from("检查配置名是否存在失败"));
-			})?;
-	if !config_exists.is_empty() {
-		return Err(Fail::fail_with_message(String::from(format!(
-			"配置名称 {} 已存在",
-			config_name
-		))));
+	let config_name = validate_name("配置名称", &config_name)?;
+	let metadata =
+		fs::metadata(&file_path).map_err(|e| Fail::with_message(format!("打开文件失败: {e}")))?;
+	if metadata.len() > MAX_IMPORT_BYTES as u64 {
+		return Err(Fail::with_message(String::from(
+			"配置文件过大，最大支持 5MB",
+		)));
 	}
+	let bytes =
+		fs::read(&file_path).map_err(|e| Fail::with_message(format!("读取文件失败: {e}")))?;
+	let mut config: EnvConfig = serde_json::from_slice(&bytes)
+		.map_err(|e| Fail::with_message(format!("文件格式有误: {e}")))?;
+	validate_config(&config)?;
+	config.clean_ids();
+	config.name = config_name;
+	let db_conn = state.db_conn.clone();
+	check_name_available(&db_conn, &config.name, None).await?;
 	match TransactionService::create_env_config(&db_conn, EnvConfig::into(config)).await {
-		Ok(_result) => Ok(Success::success(())),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(_result) => Ok(Success::ok(())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
@@ -274,102 +304,102 @@ pub async fn import_env_config_from_url(
 	config_name: String,
 	state: State<'_, AppState>,
 ) -> SResult<()> {
-	let mut config = reqwest::get(url)
-		.await
-		.map_err(|e| {
-			log::error!("从网络导入配置失败: 获取配置失败 {:?}", e);
-			Fail::fail_with_message(String::from("获取配置失败"))
-		})?
-		.json::<EnvConfig>()
-		.await
-		.map_err(|e| {
-			log::error!("从网络导入配置失败: 内容格式有误 {:?}", e);
-			Fail::fail_with_message(String::from("内容格式有误"))
-		})?;
-	config.clean_ids();
-	config.name = config_name.clone();
-	// 检查配置是否存在
-	let db_conn = state.db_conn.clone();
-	let config_exists =
-		QueriesService::list_env_configs_by_name(&db_conn, None, config_name.clone())
-			.await
-			.map_err(|e| {
-				log::error!("从网络导入配置失败: 检查配置名是否存在失败 {:?}", e);
-				return Fail::fail_with_message(String::from("检查配置名是否存在失败"));
-			})?;
-	if !config_exists.is_empty() {
-		return Err(Fail::fail_with_message(String::from(format!(
-			"配置名称 {} 已存在",
-			config_name
-		))));
+	let config_name = validate_name("配置名称", &config_name)?;
+	let parsed_url = reqwest::Url::parse(url.trim())
+		.map_err(|e| Fail::with_message(format!("链接格式有误: {e}")))?;
+	if !matches!(parsed_url.scheme(), "http" | "https") {
+		return Err(Fail::with_message(String::from(
+			"仅支持 http 或 https 链接",
+		)));
 	}
+	let client = reqwest::Client::builder()
+		.timeout(Duration::from_secs(15))
+		.build()
+		.map_err(|e| Fail::with_message(format!("创建网络请求失败: {e}")))?;
+	let response = client
+		.get(parsed_url)
+		.send()
+		.await
+		.map_err(|e| Fail::with_message(format!("获取配置失败: {e}")))?;
+	if !response.status().is_success() {
+		return Err(Fail::with_message(format!(
+			"获取配置失败: HTTP {}",
+			response.status()
+		)));
+	}
+	if let Some(length) = response.content_length()
+		&& length > MAX_IMPORT_BYTES as u64
+	{
+		return Err(Fail::with_message(String::from(
+			"远程配置文件过大，最大支持 5MB",
+		)));
+	}
+	let bytes = response
+		.bytes()
+		.await
+		.map_err(|e| Fail::with_message(format!("读取远程配置失败: {e}")))?;
+	if bytes.len() > MAX_IMPORT_BYTES {
+		return Err(Fail::with_message(String::from(
+			"远程配置文件过大，最大支持 5MB",
+		)));
+	}
+	let mut config: EnvConfig = serde_json::from_slice(&bytes)
+		.map_err(|e| Fail::with_message(format!("内容格式有误: {e}")))?;
+	validate_config(&config)?;
+	config.clean_ids();
+	config.name = config_name;
+	let db_conn = state.db_conn.clone();
+	check_name_available(&db_conn, &config.name, None).await?;
 	match TransactionService::create_env_config(&db_conn, EnvConfig::into(config)).await {
-		Ok(_result) => Ok(Success::success(())),
-		Err(e) => Err(Fail::fail_with_message(e.to_string())),
+		Ok(_result) => Ok(Success::ok(())),
+		Err(e) => Err(Fail::with_message(e.to_string())),
 	}
 }
 
 #[tauri::command]
 pub async fn apply_env_config(id: Option<String>, state: State<'_, AppState>) -> SResult<()> {
+	if !platform_capabilities().supports_apply {
+		return Err(Fail::with_message(String::from(
+			"当前平台不支持修改系统环境变量",
+		)));
+	}
+	let db_conn = state.db_conn.clone();
 	match id {
 		Some(id) => {
-			let db_conn = state.db_conn.clone();
 			let config = QueriesService::get_env_config_with_groups(&db_conn, id)
 				.await
 				.map_err(|e| {
 					log::error!("应用配置失败: 获取配置失败 {:?}", e);
-					return Fail::fail_with_message(String::from("获取配置失败"));
-				})?;
-			match config {
-				Some(config) => {
-					if !config.is_active {
-						return Err(Fail::fail_with_message(String::from("配置未激活")));
-					}
-					let variables = config.flatten_variables();
-					let manager = get_environment_vars_manager(
-						&EnvironmentVarsType::from_str(&config.scope)
-							.map_err(|_| {
-								Fail::fail_with_message(String::from("环境变量作用域有误"))
-							})
-							.unwrap(),
-					);
-					variables
-						.into_iter()
-						.map(|variable| (variable.key, variable.value))
-						.for_each(|(key, value)| {
-							manager.inner().set(&key, &value).unwrap();
-						});
-					Ok(Success::success(()))
-				}
-				None => Err(Fail::fail_with_message(String::from("没有找到配置"))),
+					Fail::with_message(String::from("获取配置失败"))
+				})?
+				.ok_or_else(|| Fail::with_message(String::from("没有找到配置")))?;
+			if !config.is_active {
+				return Err(Fail::with_message(String::from("配置未激活")));
 			}
+			apply_config_variables(&config)?;
+			Ok(Success::ok(()))
 		}
 		None => {
-			let db_conn = state.db_conn.clone();
 			let configs = QueriesService::list_env_configs_with_group_active(&db_conn)
 				.await
 				.map_err(|e| {
 					log::error!("应用配置失败: 获取激活配置失败 {:?}", e);
-					return Fail::fail_with_message(String::from("获取激活配置失败"));
+					Fail::with_message(String::from("获取激活配置失败"))
 				})?;
 			if configs.is_empty() {
-				return Err(Fail::fail_with_message(String::from("没有激活的配置")));
+				return Err(Fail::with_message(String::from("没有激活的配置")));
 			}
-			configs.into_iter().for_each(|config| {
-				let variables = config.flatten_variables();
-				let manager = get_environment_vars_manager(
-					&EnvironmentVarsType::from_str(&config.scope)
-						.map_err(|_| Fail::fail_with_message(String::from("环境变量作用域有误")))
-						.unwrap(),
-				);
-				variables
-					.into_iter()
-					.map(|variable| (variable.key, variable.value))
-					.for_each(|(key, value)| {
-						manager.inner().set(&key, &value).unwrap();
-					});
-			});
-			Ok(Success::success(()))
+			let mut failures = Vec::new();
+			for config in configs {
+				if let Err(error) = apply_config_variables(&config) {
+					failures.push(error.message.unwrap_or_default());
+				}
+			}
+			if failures.is_empty() {
+				Ok(Success::ok(()))
+			} else {
+				Err(Fail::with_message(failures.join("; ")))
+			}
 		}
 	}
 }

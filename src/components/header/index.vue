@@ -6,14 +6,15 @@
 			<Recover />
 		</div>
 		<div class="flex flex-row items-start gap-2">
+			<UpdateChecker />
 			<About />
 			<Setting />
 		</div>
 	</header>
-
 </template>
 
 <script setup lang="ts">
 import Setting from "@/components/setting/index.vue";
-import { Backup, Collate, Recover, About } from "./index";
+import { About, Backup, Collate, Recover } from "./index";
+import UpdateChecker from "./UpdateChecker.vue";
 </script>

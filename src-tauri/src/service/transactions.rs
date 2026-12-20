@@ -16,30 +16,27 @@ impl TransactionService {
 	) -> Result<String, TransactionError<DbErr>> {
 		db.transaction::<_, String, DbErr>(|txn| {
 			Box::pin(async move {
-				let config_id = ulid::Ulid::new().to_string();
+				let config_id = ulid::Ulid::generate().to_string();
 				env_config::ActiveModel {
 					id: Set(config_id.clone()),
 					name: Set(config.name),
 					scope: Set(config.scope),
 					description: Set(config.description),
+					is_active: Set(config.is_active),
 					sort: Set(config.sort),
-					..Default::default()
 				}
 				.insert(txn)
 				.await?;
 
 				for group_item in config.groups.unwrap_or_default() {
-					let group_id = ulid::Ulid::new().to_string();
+					let group_id = ulid::Ulid::generate().to_string();
 					let group = variable_group::ActiveModel {
 						id: Set(group_id.clone()),
 						config_id: Set(config_id.clone()),
 						name: Set(group_item.name),
 						description: Set(group_item.description),
 						sort: Set(group_item.sort),
-						..Default::default()
 					};
-
-					// 先插入 group 为 group-mapping 提供外键
 					variable_group::Entity::insert(group).exec(txn).await?;
 
 					let mut variables = Vec::<environment_variable::ActiveModel>::new();
@@ -47,29 +44,25 @@ impl TransactionService {
 						Vec::<variable_group_mapping::ActiveModel>::new();
 
 					for variable_item in group_item.variables.unwrap_or_default() {
-						let variable_id = ulid::Ulid::new().to_string();
-						let variable = environment_variable::ActiveModel {
+						let variable_id = ulid::Ulid::generate().to_string();
+						variables.push(environment_variable::ActiveModel {
 							id: Set(variable_id.clone()),
 							key: Set(variable_item.key),
 							value: Set(variable_item.value),
 							description: Set(variable_item.description),
-							..Default::default()
-						};
-						variables.push(variable);
-						let mapping = variable_group_mapping::ActiveModel {
+						});
+						variable_group_mapping.push(variable_group_mapping::ActiveModel {
 							variable_id: Set(variable_id),
 							group_id: Set(group_id.clone()),
 							sort: Set(variable_item.sort),
-							..Default::default()
-						};
-						variable_group_mapping.push(mapping);
+						});
 					}
-					if variables.len() > 0 {
+					if !variables.is_empty() {
 						environment_variable::Entity::insert_many(variables)
 							.exec(txn)
 							.await?;
 					}
-					if variable_group_mapping.len() > 0 {
+					if !variable_group_mapping.is_empty() {
 						variable_group_mapping::Entity::insert_many(variable_group_mapping)
 							.exec(txn)
 							.await?;
@@ -84,49 +77,89 @@ impl TransactionService {
 	pub async fn delete_env_config(db: &DbConn, id: String) -> Result<(), TransactionError<DbErr>> {
 		db.transaction::<_, (), DbErr>(|txn| {
 			Box::pin(async move {
-				// 获取配置组
+				let config = env_config::Entity::find_by_id(id.clone())
+					.one(txn)
+					.await?
+					.ok_or_else(|| DbErr::RecordNotFound(format!("没有找到 {id} 环境变量配置")))?;
+
 				let groups = variable_group::Entity::find()
-					.filter(variable_group::Column::ConfigId.eq(id.clone()))
+					.filter(variable_group::Column::ConfigId.eq(config.id.clone()))
 					.all(txn)
 					.await?;
-				let group_ids = groups
-					.iter()
-					.map(|group| group.id.clone())
-					.collect::<Vec<String>>();
+				let group_ids: Vec<String> = groups.iter().map(|group| group.id.clone()).collect();
 
-				// 获取组下的变量
-				let variable_group_mappings = variable_group_mapping::Entity::find()
-					.filter(variable_group_mapping::Column::GroupId.is_in(group_ids.clone()))
+				let mappings = if group_ids.is_empty() {
+					Vec::new()
+				} else {
+					variable_group_mapping::Entity::find()
+						.filter(variable_group_mapping::Column::GroupId.is_in(group_ids.clone()))
+						.all(txn)
+						.await?
+				};
+
+				if !group_ids.is_empty() {
+					variable_group_mapping::Entity::delete_many()
+						.filter(variable_group_mapping::Column::GroupId.is_in(group_ids.clone()))
+						.exec(txn)
+						.await?;
+					variable_group::Entity::delete_many()
+						.filter(variable_group::Column::Id.is_in(group_ids))
+						.exec(txn)
+						.await?;
+				}
+
+				let variable_ids: Vec<String> = mappings
+					.into_iter()
+					.map(|mapping| mapping.variable_id)
+					.collect();
+				if !variable_ids.is_empty() {
+					environment_variable::Entity::delete_many()
+						.filter(environment_variable::Column::Id.is_in(variable_ids))
+						.exec(txn)
+						.await?;
+				}
+
+				env_config::Entity::delete_by_id(config.id)
+					.exec(txn)
+					.await?;
+				Ok(())
+			})
+		})
+		.await
+	}
+
+	pub async fn delete_variable_group(
+		db: &DbConn,
+		id: String,
+	) -> Result<(), TransactionError<DbErr>> {
+		db.transaction::<_, (), DbErr>(|txn| {
+			Box::pin(async move {
+				let group = variable_group::Entity::find_by_id(id.clone())
+					.one(txn)
+					.await?
+					.ok_or_else(|| DbErr::RecordNotFound(format!("没有找到 {id} 分组")))?;
+
+				let mappings = variable_group_mapping::Entity::find()
+					.filter(variable_group_mapping::Column::GroupId.eq(group.id.clone()))
 					.all(txn)
 					.await?;
-
-				// 删除变量组映射
 				variable_group_mapping::Entity::delete_many()
-					.filter(variable_group_mapping::Column::GroupId.is_in(group_ids.clone()))
+					.filter(variable_group_mapping::Column::GroupId.eq(group.id.clone()))
 					.exec(txn)
 					.await?;
 
-				// 删除变量组
-				variable_group::Entity::delete_many()
-					.filter(variable_group::Column::Id.is_in(group_ids.clone()))
-					.exec(txn)
-					.await?;
+				let variable_ids: Vec<String> = mappings
+					.into_iter()
+					.map(|mapping| mapping.variable_id)
+					.collect();
+				if !variable_ids.is_empty() {
+					environment_variable::Entity::delete_many()
+						.filter(environment_variable::Column::Id.is_in(variable_ids))
+						.exec(txn)
+						.await?;
+				}
 
-				// 删除变量
-				environment_variable::Entity::delete_many()
-					.filter(
-						environment_variable::Column::Id.is_in(
-							variable_group_mappings
-								.iter()
-								.map(|mapping| mapping.variable_id.clone())
-								.collect::<Vec<String>>(),
-						),
-					)
-					.exec(txn)
-					.await?;
-
-				// 最后删除环境变量配置
-				env_config::Entity::delete_by_id(id.clone())
+				variable_group::Entity::delete_by_id(group.id)
 					.exec(txn)
 					.await?;
 				Ok(())
@@ -142,33 +175,31 @@ impl TransactionService {
 	) -> Result<String, TransactionError<DbErr>> {
 		let group = QueriesService::get_variable_group(db, group_id.clone())
 			.await
-			.map_err(|e| TransactionError::Transaction(e))?;
-		if group.is_none() {
-			return Err(TransactionError::Transaction(DbErr::RecordNotFound(
-				format!("没有找到 {} 分组", group_id.clone()),
-			)));
-		}
+			.map_err(TransactionError::Transaction)?
+			.ok_or_else(|| {
+				TransactionError::Transaction(DbErr::RecordNotFound(format!(
+					"没有找到 {group_id} 分组"
+				)))
+			})?;
 		db.transaction::<_, String, DbErr>(|txn| {
 			Box::pin(async move {
-				let variable_id = ulid::Ulid::new().to_string();
+				let variable_id = ulid::Ulid::generate().to_string();
 				environment_variable::ActiveModel {
 					id: Set(variable_id.clone()),
 					key: Set(variable.key),
 					value: Set(variable.value),
 					description: Set(variable.description),
-					..Default::default()
 				}
 				.insert(txn)
 				.await?;
 				variable_group_mapping::ActiveModel {
 					variable_id: Set(variable_id.clone()),
-					group_id: Set(group.unwrap().id),
+					group_id: Set(group.id),
 					sort: Set(variable.sort),
-					..Default::default()
 				}
 				.insert(txn)
 				.await?;
-				Ok(variable_id.clone())
+				Ok(variable_id)
 			})
 		})
 		.await
@@ -182,12 +213,29 @@ impl TransactionService {
 		db.transaction::<_, String, DbErr>(|txn| {
 			let variable_id = variable.id.clone();
 			Box::pin(async move {
+				environment_variable::Entity::find_by_id(variable_id.clone())
+					.one(txn)
+					.await?
+					.ok_or_else(|| {
+						DbErr::RecordNotFound(format!("没有找到 {variable_id} 环境变量"))
+					})?;
+				variable_group_mapping::Entity::find()
+					.filter(variable_group_mapping::Column::VariableId.eq(variable_id.clone()))
+					.filter(variable_group_mapping::Column::GroupId.eq(group_id.clone()))
+					.one(txn)
+					.await?
+					.ok_or_else(|| {
+						DbErr::RecordNotFound(format!(
+							"没有找到分组成员 {} / {}",
+							group_id, variable_id
+						))
+					})?;
+
 				environment_variable::ActiveModel {
 					id: Set(variable_id.clone()),
 					key: Set(variable.key),
 					value: Set(variable.value),
 					description: Set(variable.description),
-					..Default::default()
 				}
 				.update(txn)
 				.await?;
@@ -196,11 +244,10 @@ impl TransactionService {
 					variable_id: Set(variable_id.clone()),
 					group_id: Set(group_id),
 					sort: Set(variable.sort),
-					..Default::default()
 				}
 				.update(txn)
 				.await?;
-				Ok(variable_id.clone())
+				Ok(variable_id)
 			})
 		})
 		.await
@@ -213,12 +260,24 @@ impl TransactionService {
 	) -> Result<(), TransactionError<DbErr>> {
 		db.transaction::<_, (), DbErr>(|txn| {
 			Box::pin(async move {
-				variable_group_mapping::Entity::delete_many()
+				let mapping = variable_group_mapping::Entity::find()
 					.filter(variable_group_mapping::Column::VariableId.eq(variable_id.clone()))
 					.filter(variable_group_mapping::Column::GroupId.eq(group_id.clone()))
-					.exec(txn)
-					.await?;
-				environment_variable::Entity::delete_by_id(variable_id.clone())
+					.one(txn)
+					.await?
+					.ok_or_else(|| {
+						DbErr::RecordNotFound(format!(
+							"没有找到分组成员 {} / {}",
+							group_id, variable_id
+						))
+					})?;
+				variable_group_mapping::Entity::delete_by_id((
+					mapping.group_id,
+					mapping.variable_id.clone(),
+				))
+				.exec(txn)
+				.await?;
+				environment_variable::Entity::delete_by_id(variable_id)
 					.exec(txn)
 					.await?;
 				Ok(())

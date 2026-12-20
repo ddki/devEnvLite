@@ -43,4 +43,4 @@ interface Res<T> {
 	data: T;
 }
 
-export type { Res, Setting, EnvConfig, VariableGroup, EnvironmentVariable };
+export type { EnvConfig, EnvironmentVariable, Res, Setting, VariableGroup };

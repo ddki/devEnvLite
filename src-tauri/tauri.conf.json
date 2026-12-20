@@ -1,11 +1,11 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
 	"productName": "DevEnvLite",
-	"version": "0.1.2",
+	"version": "0.2.0",
 	"identifier": "devenvlite.ddki.io.github",
 	"build": {
 		"beforeDevCommand": "pnpm dev",
-		"devUrl": "http://localhost:5173",
+		"devUrl": "http://127.0.0.1:5173",
 		"beforeBuildCommand": "pnpm build",
 		"frontendDist": "../dist",
 		"removeUnusedCommands": true
@@ -18,6 +18,8 @@
 				"url": "/",
 				"width": 1200,
 				"height": 800,
+				"minWidth": 900,
+				"minHeight": 600,
 				"visible": true,
 				"resizable": true,
 				"center": true,
@@ -39,6 +41,8 @@
 		"active": true,
 		"targets": "all",
 		"category": "DeveloperTool",
+		"shortDescription": "A lightweight tool for managing and configuring environment variables.",
+		"longDescription": "DevEnvLite 是一个环境变量管理和配置工具，支持配置、分组与环境变量的管理、导入导出、一键应用、整理、备份与恢复。",
 		"copyright": "ddki",
 		"license": "GPL-3.0",
 		"licenseFile": "../LICENSE",
@@ -68,7 +72,6 @@
 		"updater": {
 			"endpoints": ["https://github.com/ddki/devEnvLite/releases/latest/download/latest.json"],
 			"active": true,
-			"dialog": true,
 			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZBQjBBRDA0NTQyNEY1QgpSV1JiVDBKRjBBcXJEOTFmWkJ5cDVEOW5NZnlQOGpsbXJOekxVMXJtRHhYOHYwZis1d2tYT0FmeAo=",
 			"windows": {
 				"installMode": "passive"

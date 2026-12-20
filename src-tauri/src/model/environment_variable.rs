@@ -22,24 +22,24 @@ impl From<crate::entity::environment_variable::Model> for EnvironmentVariable {
 	}
 }
 
-impl Into<crate::entity::environment_variable::ActiveModel> for EnvironmentVariable {
-	fn into(self) -> crate::entity::environment_variable::ActiveModel {
-		let id = if self.id.is_empty() {
-			ulid::Ulid::new().to_string()
+impl From<EnvironmentVariable> for crate::entity::environment_variable::ActiveModel {
+	fn from(value: EnvironmentVariable) -> Self {
+		let id = if value.id.is_empty() {
+			ulid::Ulid::generate().to_string()
 		} else {
-			self.id
+			value.id
 		};
 		crate::entity::environment_variable::ActiveModel {
 			id: sea_orm::ActiveValue::Set(id),
-			key: sea_orm::ActiveValue::Set(self.key),
-			value: sea_orm::ActiveValue::Set(self.value),
-			description: sea_orm::ActiveValue::Set(self.description),
+			key: sea_orm::ActiveValue::Set(value.key),
+			value: sea_orm::ActiveValue::Set(value.value),
+			description: sea_orm::ActiveValue::Set(value.description),
 		}
 	}
 }
 
 impl EnvironmentVariable {
 	pub fn clean_ids(&mut self) {
-		self.id = ulid::Ulid::new().to_string();
+		self.id = ulid::Ulid::generate().to_string();
 	}
 }
