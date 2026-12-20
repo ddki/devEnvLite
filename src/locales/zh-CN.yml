@@ -178,6 +178,7 @@ update:
   restarting: 安装完成，正在重启应用...
   failed: 更新失败
   open-release: 前往发布页
+  macos-install-hint: 请确认应用已安装到「应用程序」文件夹后重试，或前往发布页手动下载安装包。
 
 version: 版本
 

@@ -2,6 +2,7 @@
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod macos_helpers;
 pub mod posix;
 #[cfg(target_os = "windows")]
 pub mod windows;
@@ -15,6 +16,12 @@ pub trait EnvironmentVars {
 	fn get_keys(&self) -> Result<HashSet<String>>;
 	fn get_value(&self, key: &str) -> Result<String>;
 	fn set(&self, key: &str, value: &str) -> Result<()>;
+	fn set_many(&self, entries: &[(String, String)]) -> Result<()> {
+		for (key, value) in entries {
+			self.set(key, value)?;
+		}
+		Ok(())
+	}
 	fn remove_key(&self, key: &str) -> Result<()>;
 	fn remove_keys(&self, keys: Vec<String>) -> Result<()>;
 	fn collate(&self, keys: Vec<String>) -> Result<()>;
@@ -114,10 +121,14 @@ pub struct PlatformCapabilities {
 }
 
 pub fn platform_capabilities() -> PlatformCapabilities {
-	let supported = cfg!(any(target_os = "windows", target_os = "linux"));
+	let supported = cfg!(any(
+		target_os = "windows",
+		target_os = "linux",
+		target_os = "macos"
+	));
 	let note = match std::env::consts::OS {
 		"macos" => Some(String::from(
-			"macOS 暂不支持修改系统环境变量，仅支持配置管理",
+			"macOS 用户环境变量写入 ~/.config/devenvlite/env 并同步 shell 与 launchd；修改系统环境变量会请求管理员权限",
 		)),
 		"linux" => Some(String::from(
 			"系统级环境变量写入 /etc/environment 可能需要管理员权限；Linux 自动更新仅支持 AppImage",
@@ -177,8 +188,17 @@ mod tests {
 		let caps = platform_capabilities();
 		assert_eq!(caps.os, std::env::consts::OS);
 		assert_eq!(caps.arch, std::env::consts::ARCH);
-		if cfg!(any(target_os = "windows", target_os = "linux")) {
+		if cfg!(any(
+			target_os = "windows",
+			target_os = "linux",
+			target_os = "macos"
+		)) {
 			assert!(caps.supports_env_write);
+			assert!(caps.supports_env_read);
+			assert!(caps.supports_collate);
+			assert!(caps.supports_backup);
+			assert!(caps.supports_recover);
+			assert!(caps.supports_apply);
 		} else {
 			assert!(!caps.supports_env_write);
 			assert!(caps.note.is_some());

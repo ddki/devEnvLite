@@ -151,18 +151,10 @@ pub async fn recover_os_environment_variables(backup_file: String, scope: String
 	let env_map: HashMap<String, String> = serde_json::from_slice(&bytes)
 		.map_err(|e| Fail::with_message(format!("备份文件格式有误: {e}")))?;
 	let manager = get_environment_vars_manager(&var_type);
-	let mut failures = Vec::new();
-	for (key, value) in env_map.iter() {
-		if let Err(e) = manager.inner().set(key, value) {
-			failures.push(format!("{key}: {e}"));
-		}
-	}
-	if failures.is_empty() {
-		Ok(Success::ok(()))
-	} else {
-		Err(Fail::with_message(format!(
-			"恢复环境变量失败: {}",
-			failures.join("; ")
-		)))
-	}
+	let entries: Vec<(String, String)> = env_map.into_iter().collect();
+	manager
+		.inner()
+		.set_many(&entries)
+		.map_err(|e| Fail::with_message(format!("恢复环境变量失败: {e}")))?;
+	Ok(Success::ok(()))
 }

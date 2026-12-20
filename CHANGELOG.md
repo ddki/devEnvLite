@@ -1,5 +1,22 @@
 # 📄 更新日志
 
+## 0.3.0 (2026-12-20)
+
+### ✨ 新增功能 | A new feature
+
+* macOS 完整支持用户环境变量：读写 `~/.config/devenvlite/env`，自动维护 `~/.zshenv`/`~/.bash_profile` 受管引用块、用户 LaunchAgent 与当前会话 `launchctl` 环境。
+* macOS 完整支持系统环境变量：读写 `/etc/devenvlite/env`，维护 `/etc/zshenv`、`/etc/profile` 与系统 LaunchAgent，通过 `osascript` 管理员授权一次性批量安装，用户范围覆盖系统范围。
+* macOS 支持一键应用、整理、备份与恢复；平台能力接口不再禁用这些入口。
+* macOS 桌面适配：点击 Dock 图标重新显示主窗口，托盘左键显示菜单，单实例通知使用菜单栏表述。
+* macOS 安装包启用 ad-hoc 签名，打包脚本校验 `_CodeSignature` 与 `codesign --verify --deep --strict`。
+* macOS 自动更新失败时提示确认应用位于「应用程序」文件夹，并补充中英文案。
+* 补充中英文更新提示、README 安装说明与 macOS 平台说明。
+
+### 🐛 修复缺陷 | A bug fix
+
+* 应用与恢复环境变量改为按范围批量写入，避免 macOS 系统范围重复弹出管理员授权；恢复失败时返回具体错误而非逐项静默失败。
+* 修复 POSIX 环境文件引号解析，支持单引号转义、双引号转义与 `export` 前缀。
+
 ## 0.2.0 (2026-12-20)
 
 ### ✨ 新增功能 | A new feature

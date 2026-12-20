@@ -61,17 +61,17 @@ DevEnvLite 是一个基于 Tauri 2 的跨平台桌面工具，用于管理环境
 | 配置管理 | 配置增删改查、激活、导出 | ✅ | ✅ | ✅ |
 | 分组管理 | 分组增删改查 | ✅ | ✅ | ✅ |
 | 环境变量管理 | 环境变量键值增删改查、复制 | ✅ | ✅ | ✅ |
-| 导入配置 | 从系统环境变量、本地文件、网络链接导入 | ✅ | ✅ | ✅（仅文件/链接） |
-| 一键应用 | 将所有激活配置应用到系统环境变量 | ✅ | ✅ | ⬜ |
-| 一键整理 | 对路径类环境变量值升序排序 | ✅ | ✅ | ⬜ |
-| 备份与恢复 | 备份/恢复用户与系统环境变量 | ✅ | ✅ | ⬜ |
+| 导入配置 | 从系统环境变量、本地文件、网络链接导入 | ✅ | ✅ | ✅ |
+| 一键应用 | 将所有激活配置应用到系统环境变量 | ✅ | ✅ | ✅ |
+| 一键整理 | 对路径类环境变量值升序排序 | ✅ | ✅ | ✅ |
+| 备份与恢复 | 备份/恢复用户与系统环境变量 | ✅ | ✅ | ✅ |
 | 托盘与单实例 | 关闭窗口最小化到托盘，单实例唤起已有窗口 | ✅ | ✅ | ✅ |
 
 平台说明：
 
 - **Windows**：用户/系统环境变量来自注册表；修改系统环境变量需要管理员权限。
 - **Linux**：用户环境变量写入 `$XDG_CONFIG_HOME/environment.d/devenvlite.conf`（默认 `~/.config/environment.d/devenvlite.conf`），并合并读取该目录下其他 `*.conf`；系统环境变量读写 `/etc/environment`（无权限时返回明确错误）。自动更新仅支持 AppImage 就地更新，deb 用户请从发布页手动升级。
-- **macOS**：支持配置、分组与环境变量的本地管理；暂不支持修改系统环境变量，界面会明确提示并禁用相关入口。
+- **macOS**：用户环境变量写入 `~/.config/devenvlite/env`，自动维护 `~/.zshenv`（或 `$ZDOTDIR/.zshenv`）与 `~/.bash_profile` 的受管引用块，并通过 `~/Library/LaunchAgents` 的 LaunchAgent 在登录时同步到 launchd；系统环境变量写入 `/etc/devenvlite/env`，维护 `/etc/zshenv`、`/etc/profile` 与 `/Library/LaunchAgents`，写入或删除时通过系统管理员授权弹窗确认。新开的终端与重新登录或重启后启动的应用可读取变更；同名变量以用户范围覆盖系统范围。自动更新使用 `.app.tar.gz`，请将应用放在「应用程序」文件夹。
 
 ![](./images/app-home.png)
 ![](./images/app-header-1.png)
@@ -204,7 +204,7 @@ git push origin v0.2.0
 - **macOS**：`DevEnvLite_<version>_arm64.dmg` / `DevEnvLite_<version>_x86_64.dmg`、`.app.tar.gz` 及各自的 `.sig`、`.sha256`
 - **更新清单**：`latest.json`（由各平台 `updater.json` 片段合并生成）
 
-安装包未签名（无代码签名证书与 macOS 公证）；自动更新依赖 minisign 签名校验。
+Windows/Linux 安装包未签名；macOS 使用 ad-hoc 签名（保证 Apple Silicon 可运行与 bundle 完整性），未进行 Apple Developer ID 签名与公证；自动更新依赖 minisign 签名校验。
 
 ### 发布所需 Secrets
 
@@ -244,6 +244,14 @@ mise run verify-package-windows
 项目基于 Tauri 开发。Windows 运行依赖 Microsoft Edge WebView2 Runtime；Windows 10 2004 版本以后系统内置，之前版本需要手动安装：<https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/#download-section>。
 
 *注意：修改 Windows 系统环境变量需要管理员权限运行。*
+
+macOS：Apple Silicon 下载 `arm64` 安装包，Intel 下载 `x86_64` 安装包，打开 dmg 后将 DevEnvLite 拖入「应用程序」。当前未进行 Apple 公证，首次打开若提示无法验证开发者，请在「应用程序」中右键 DevEnvLite 选择「打开」，或执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/DevEnvLite.app
+```
+
+自动更新前请确认应用位于「应用程序」文件夹；修改系统环境变量时按系统提示输入管理员密码即可。macOS 终端或已运行的应用需要重新打开（或重新登录）后才能读取新写入的环境变量。
 
 ## :memo: License ##
 

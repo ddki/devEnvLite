@@ -178,6 +178,7 @@ update:
   restarting: Installed, restarting the app...
   failed: Update failed
   open-release: Open release page
+  macos-install-hint: Make sure the app is installed in the Applications folder and try again, or download the installer from the release page.
 
 version: Version
 component:

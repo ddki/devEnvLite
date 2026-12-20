@@ -67,7 +67,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { errorMessage } from "@/lib/tauri";
+import { errorMessage, getPlatformCapabilities } from "@/lib/tauri";
 import { formatBytes, shouldAutoCheckUpdates, updateProgress } from "@/lib/update";
 import { isTauri } from "@/utils/env";
 
@@ -143,7 +143,12 @@ const installUpdate = async () => {
 		toast.success(t("update.restarting"));
 		await relaunch();
 	} catch (e) {
-		error.value = errorMessage(e);
+		const baseMessage = errorMessage(e);
+		const capabilities = await getPlatformCapabilities();
+		error.value =
+			capabilities.os === "macos"
+				? `${baseMessage}\n${t("update.macos-install-hint")}`
+				: baseMessage;
 		toast.error(t("update.failed"), { description: error.value });
 	} finally {
 		installing.value = false;

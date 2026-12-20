@@ -30,7 +30,7 @@ fi
 if [ -z "$target" ] && [ -n "${TAURI_TARGET:-}" ]; then
 	target=$TAURI_TARGET
 fi
-for tool in node shasum hdiutil lipo gzip cargo; do
+for tool in node shasum hdiutil lipo gzip cargo codesign; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "missing tool: $tool" >&2; exit 1; }
 done
 
@@ -103,6 +103,9 @@ gzip -t "$output/$app_tar_name" || { echo "invalid app.tar.gz archive" >&2; exit
 verify_app() {
 	app_path=$1
 	[ -d "$app_path" ] || { echo "missing app bundle: $app_path" >&2; exit 1; }
+	[ -d "$app_path/Contents/_CodeSignature" ] || { echo "missing app code signature: $app_path" >&2; exit 1; }
+	codesign --verify --deep --strict "$app_path" >/dev/null 2>&1 ||
+		{ echo "invalid app code signature: $app_path" >&2; exit 1; }
 	info="$app_path/Contents/Info.plist"
 	[ -f "$info" ] || { echo "missing app Info.plist" >&2; exit 1; }
 	app_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info" 2>/dev/null) ||

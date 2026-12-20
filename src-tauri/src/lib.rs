@@ -63,8 +63,24 @@ pub fn run() {
 			Ok(())
 		})
 		.invoke_handler(app_init::generate_handlers())
-		.run(tauri::generate_context!())
-		.expect("应用启动失败");
+		.build(tauri::generate_context!())
+		.expect("应用启动失败")
+		.run(|app_handle, event| {
+			#[cfg(target_os = "macos")]
+			if let tauri::RunEvent::Reopen {
+				has_visible_windows: false,
+				..
+			} = event
+			{
+				if let Some(window) = app_handle.get_webview_window("main") {
+					let _ = window.unminimize();
+					let _ = window.show();
+					let _ = window.set_focus();
+				}
+			}
+			#[cfg(not(target_os = "macos"))]
+			let _ = (app_handle, event);
+		});
 }
 
 mod app_init {
@@ -127,13 +143,24 @@ mod app_init {
 					.notification()
 					.builder()
 					.title("DevEnvLite 已经在运行")
-					.body("你可以在托盘图标中找到它。")
+					.body(single_instance_body())
 					.show()
 				{
 					error!("发送单实例通知失败: {e:?}");
 				}
 			}))?;
 		Ok(())
+	}
+
+	fn single_instance_body() -> &'static str {
+		#[cfg(target_os = "macos")]
+		{
+			"你可以在菜单栏图标中找到它。"
+		}
+		#[cfg(not(target_os = "macos"))]
+		{
+			"你可以在托盘图标中找到它。"
+		}
 	}
 
 	/// 初始化自启动插件

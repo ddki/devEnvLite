@@ -64,25 +64,26 @@ async fn check_name_available(
 	Ok(())
 }
 
-fn apply_config_variables(config: &EnvConfig) -> Result<(), Fail> {
+fn config_scope_and_entries(
+	config: &EnvConfig,
+) -> Result<(EnvironmentVarsType, Vec<(String, String)>), Fail> {
 	let var_type = EnvironmentVarsType::from_str(&config.scope)
 		.map_err(|_| Fail::with_message(format!("配置 {} 的环境变量作用域有误", config.name)))?;
+	let entries = config
+		.flatten_variables()
+		.into_iter()
+		.map(|variable| (variable.key, variable.value))
+		.collect();
+	Ok((var_type, entries))
+}
+
+fn apply_config_variables(config: &EnvConfig) -> Result<(), Fail> {
+	let (var_type, entries) = config_scope_and_entries(config)?;
 	let manager = get_environment_vars_manager(&var_type);
-	let mut failures = Vec::new();
-	for variable in config.flatten_variables() {
-		if let Err(e) = manager.inner().set(&variable.key, &variable.value) {
-			failures.push(format!("{}: {}", variable.key, e));
-		}
-	}
-	if failures.is_empty() {
-		Ok(())
-	} else {
-		Err(Fail::with_message(format!(
-			"应用配置 {} 失败: {}",
-			config.name,
-			failures.join("; ")
-		)))
-	}
+	manager
+		.inner()
+		.set_many(&entries)
+		.map_err(|e| Fail::with_message(format!("应用配置 {} 失败: {e}", config.name)))
 }
 
 #[tauri::command]
@@ -389,17 +390,31 @@ pub async fn apply_env_config(id: Option<String>, state: State<'_, AppState>) ->
 			if configs.is_empty() {
 				return Err(Fail::with_message(String::from("没有激活的配置")));
 			}
-			let mut failures = Vec::new();
+			let mut user_entries = Vec::new();
+			let mut system_entries = Vec::new();
 			for config in configs {
-				if let Err(error) = apply_config_variables(&config) {
-					failures.push(error.message.unwrap_or_default());
+				let (var_type, entries) = config_scope_and_entries(&config)?;
+				match var_type {
+					EnvironmentVarsType::USER => user_entries.extend(entries),
+					EnvironmentVarsType::SYSTEM => system_entries.extend(entries),
 				}
 			}
-			if failures.is_empty() {
-				Ok(Success::ok(()))
-			} else {
-				Err(Fail::with_message(failures.join("; ")))
+			for (var_type, entries) in [
+				(EnvironmentVarsType::USER, user_entries),
+				(EnvironmentVarsType::SYSTEM, system_entries),
+			] {
+				if entries.is_empty() {
+					continue;
+				}
+				let manager = get_environment_vars_manager(&var_type);
+				manager.inner().set_many(&entries).map_err(|e| {
+					Fail::with_message(format!(
+						"应用激活配置到 {} 环境变量失败: {e}",
+						var_type.as_str()
+					))
+				})?;
 			}
+			Ok(Success::ok(()))
 		}
 	}
 }

@@ -18,7 +18,7 @@ pub fn init_tray(app: &tauri::App) -> anyhow::Result<()> {
 				.ok_or_else(|| anyhow::anyhow!("缺少默认应用图标"))?,
 		)
 		.menu(&menu)
-		.show_menu_on_left_click(false)
+		.show_menu_on_left_click(cfg!(target_os = "macos"))
 		.on_menu_event(|app, event| match event.id.as_ref() {
 			"quit" => {
 				info!("退出菜单项目被点击");
@@ -42,12 +42,20 @@ pub fn init_tray(app: &tauri::App) -> anyhow::Result<()> {
 				button_state: MouseButtonState::Up,
 				..
 			} => {
-				info!("托盘图标被点击");
-				let app = tray.app_handle();
-				if let Some(window) = app.get_webview_window("main") {
-					let _ = window.unminimize();
-					let _ = window.show();
-					let _ = window.set_focus();
+				#[cfg(target_os = "macos")]
+				{
+					// macOS 左键点击直接显示菜单，通过“显示主窗口”打开窗口。
+					let _ = tray;
+				}
+				#[cfg(not(target_os = "macos"))]
+				{
+					info!("托盘图标被点击");
+					let app = tray.app_handle();
+					if let Some(window) = app.get_webview_window("main") {
+						let _ = window.unminimize();
+						let _ = window.show();
+						let _ = window.set_focus();
+					}
 				}
 			}
 			_ => {

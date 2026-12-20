@@ -15,3 +15,4 @@
 - 平台能力：`get_platform_capabilities` 返回 os/arch 与读写、整理、备份、恢复、应用、自动更新能力及说明；前端整理/备份/恢复/应用/系统导入入口按能力禁用并显示提示。
 - 本机验证：Windows 上 `mise run check`（含 Clippy `-D warnings`）与 `mise run test`（含平台能力测试）通过。
 - 未验证项：Linux 的 `environment.d` 与 `/etc/environment` 实际文件写入及 macOS 编译路径无法在本机 Windows 执行，需由 Linux/macOS CI 构建与后续人工验证确认。
+- 后续变更：macOS 不再返回“不支持”，完整环境变量能力见 `specs/005-macos-full-support/`。

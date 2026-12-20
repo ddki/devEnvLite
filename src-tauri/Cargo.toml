@@ -1,6 +1,6 @@
 [package]
 name = "devenvlite"
-version = "0.2.0"
+version = "0.3.0"
 description = "一个环境变量管理和配置工具。 A lightweight tool for managing and configuring environment variables."
 authors = ["ddki"]
 license = "GPL-3.0"
