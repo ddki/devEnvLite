@@ -352,6 +352,11 @@
 }
 
 @theme inline {
+	/* Tailwind 4.3 将默认 sans 字体栈改为显式 "Segoe UI" 等，Windows 下中文回退字体看起来会变粗。
+	   这里恢复 Tailwind/shadcn 原先的系统默认栈（ui-sans-serif, system-ui），不引入自定义字体。 */
+	--font-sans:
+		ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+		"Noto Color Emoji";
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);
 	--color-card: var(--card);

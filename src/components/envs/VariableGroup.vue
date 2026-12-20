@@ -72,7 +72,7 @@ interface Props {
 }
 const props = defineProps<Props>();
 const { t } = useI18n();
-const showItems = ref(true);
+const showItems = ref(false);
 
 const id = computed(() => props.data.id || "");
 const configId = computed(() => props.data.configId || "");

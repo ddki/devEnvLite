@@ -18,7 +18,7 @@
 					{{ t("config.apply.description") }}
 				</DialogDescription>
 			</DialogHeader>
-			<div class="text-destructive font-semibold">
+			<div class="text-destructive text-sm">
 				{{ t("config.apply.warning") }}
 			</div>
 			<DialogFooter>

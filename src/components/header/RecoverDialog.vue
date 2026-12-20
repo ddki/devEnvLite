@@ -15,7 +15,7 @@
 				<DialogTitle>{{ t("header.recover.text") }}</DialogTitle>
 				<DialogDescription>
 					{{ t("header.recover.description") }}
-					<span class="block text-destructive font-semibold">
+					<span class="block text-destructive">
 						{{ t("header.recover.warning") }}
 					</span>
 				</DialogDescription>

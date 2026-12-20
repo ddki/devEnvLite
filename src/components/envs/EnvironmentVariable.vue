@@ -4,15 +4,12 @@
 			<Terminal class="h-4 w-4 shrink-0" />
 			<div class="grid grid-flow-row h-full w-full justify-center min-w-0">
 				<div class="grid grid-flow-col gap-2 w-full justify-start items-center">
-					<span class="truncate font-medium">{{ props.data.key }}</span>
+					<span class="truncate">{{ props.data.key }}</span>
 					<span class="text-ellipsis text-nowrap overflow-hidden text-muted-foreground text-xs">
 						{{ props.data.description }}
 					</span>
 				</div>
-				<span
-					class="text-ellipsis text-nowrap overflow-hidden text-muted-foreground"
-					:class="{ italic: !props.data.value }"
-				>
+				<span class="text-ellipsis text-nowrap overflow-hidden text-muted-foreground">
 					{{ props.data.value || t("env.value-empty") }}
 				</span>
 			</div>
