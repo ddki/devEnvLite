@@ -10,8 +10,8 @@
 ## 验证记录
 
 - 工具链：Node.js 26.15.1、pnpm 12.30.1、Python 3.15.3、Rust 1.100.1（`mise ls` 核对），版本锁定在 `mise.toml`；`mise run setup` 使用 `--frozen-lockfile` 通过。
-- 前端依赖：Vue 3.5.48、Vite 8.4.4、@vitejs/plugin-vue 6.1.2、Tailwind CSS 4.3.5、reka-ui 2.12.0、`@lucide/vue` 1.94.0、vue-i18n 11.5.2、@intlify/unplugin-vue-i18n 11.2.10、Biome 2.6.11、Vitest 5.1.2（`pnpm install` 锁文件解析）。
+- 前端依赖：Vue 3.5.48、Vite 8.4.4、@vitejs/plugin-vue 6.1.2、Tailwind CSS 4.3.5、reka-ui 2.12.0、`@lucide/vue` 1.94.0、vue-i18n 11.5.2、@intlify/unplugin-vue-i18n 11.2.10、tailwind-merge 3.7.3、Biome 2.6.11、Vitest 5.1.2（`pnpm install` 锁文件解析，`pnpm outdated` 仅剩 TypeScript 兼容项）。
 - TypeScript 升级差异：npm latest 为 7.1.2，但 `vue-tsc` 依赖的 `@volar/typescript` 要求 `typescript <7`，存在 peer 冲突；按当前兼容的最新稳定版使用 TypeScript 6.0.3，其余依赖均为 latest。（`lucide-vue-next` 已弃用，改用官方替代包 `@lucide/vue`。）
-- Rust 依赖：tauri 2.13.1、tauri-build 2.8.1、官方插件 latest、sea-orm/sea-orm-migration 2.0.4、reqwest 0.13.5（rustls）、ulid 3.0.0、winreg 0.56.0、tokio 1.54.2（`cargo metadata`/`Cargo.lock`）。
+- Rust 依赖：tauri 2.13.1、tauri-build 2.8.1、官方插件 latest、sea-orm/sea-orm-migration 2.0.4、reqwest 0.13.5（rustls）、ulid 3.0.0、winreg 0.56.0、tokio 1.54.2、async-trait 0.1.92（`cargo metadata`/`Cargo.lock`，crates.io 最新稳定版核对无遗漏）。
 - 验证：`mise run check`（vue-tsc、Biome、cargo fmt --check、Clippy `-D warnings`）通过；`mise run test`（Rust 15 项测试）通过；`mise run test-ui`（Vitest 7 项测试）通过；`pnpm run build` 生产构建通过；Windows 发布构建与打包见 004。
 - 未验证项：Linux/macOS 原生编译与打包需由 GitHub Actions 首次运行确认。
